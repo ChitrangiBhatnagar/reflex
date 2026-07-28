@@ -1,0 +1,138 @@
+services:
+  # --- the body (Phase 0 hello-world) ---
+  gateway:
+    build: ./target-system/gateway
+    ports: ["8000:8000"]
+    environment:
+      SERVICE_NAME: gateway
+      PORT: "8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  auth-svc:
+    build: ./target-system/auth-svc
+    environment:
+      SERVICE_NAME: auth-svc
+      PORT: "8001"
+    expose: ["8001"]
+
+  catalog-svc:
+    build: ./target-system/catalog-svc
+    environment:
+      SERVICE_NAME: catalog-svc
+      PORT: "8002"
+    expose: ["8002"]
+
+  orders-svc:
+    build: ./target-system/orders-svc
+    environment:
+      SERVICE_NAME: orders-svc
+      PORT: "8003"
+    expose: ["8003"]
+
+  payments-svc:
+    build: ./target-system/payments-svc
+    environment:
+      SERVICE_NAME: payments-svc
+      PORT: "8004"
+    expose: ["8004"]
+
+  inventory-svc:
+    build: ./target-system/inventory-svc
+    environment:
+      SERVICE_NAME: inventory-svc
+      PORT: "8005"
+    expose: ["8005"]
+
+  chaos-engine:
+    build: ./target-system/chaos-engine
+    ports: ["8100:8100"]
+    environment:
+      SERVICE_NAME: chaos-engine
+      PORT: "8100"
+
+  # --- data ---
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: reflex
+      POSTGRES_DB: reflex
+      POSTGRES_PASSWORD: reflex
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    # Host 5432 often already occupied by a local Postgres — map to 5433 for host access.
+    ports: ["5433:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U reflex -d reflex"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  qdrant:
+    image: qdrant/qdrant
+    ports: ["6333:6333"]
+
+  redis:
+    image: redis:7
+    ports: ["6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # --- observability ---
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.116.0
+    platform: linux/amd64
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    volumes:
+      - ./otel-collector/otel-collector-config.yaml:/etc/otelcol-contrib/config.yaml:ro
+    ports:
+      - "4317:4317"
+      - "4318:4318"
+      - "8889:8889"
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports: ["9090:9090"]
+    depends_on: [otel-collector]
+
+  # --- app ---
+  reflex-api:
+    build: ./reflex-api
+    ports: ["8080:8080"]
+    env_file: .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      qdrant:
+        condition: service_started
+      gateway:
+        condition: service_started
+      auth-svc:
+        condition: service_started
+      catalog-svc:
+        condition: service_started
+      orders-svc:
+        condition: service_started
+      payments-svc:
+        condition: service_started
+      inventory-svc:
+        condition: service_started
+      chaos-engine:
+        condition: service_started
+
+  reflex-web:
+    build: ./reflex-web
+    ports: ["3000:3000"]
+    depends_on: [reflex-api]
+
+volumes:
+  pgdata:
