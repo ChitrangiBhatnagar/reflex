@@ -1,0 +1,67 @@
+[
+  {
+    "id": "payments_latency_spike",
+    "name": "Payments latency spike",
+    "description": "Inject +3000ms latency into payments-svc for 60s. Orders should time out or slow; root cause is payments, not orders.",
+    "steps": [
+      {
+        "target": "payments-svc",
+        "fault_type": "latency",
+        "params": { "latency_ms": 3000 },
+        "duration_seconds": 60
+      }
+    ]
+  },
+  {
+    "id": "silent_leak",
+    "name": "Silent memory leak",
+    "description": "Ramp a memory leak on inventory-svc over 90s so detection must catch the slope.",
+    "steps": [
+      {
+        "target": "inventory-svc",
+        "fault_type": "memory_leak",
+        "params": { "mb_per_tick": 10, "tick_seconds": 2 },
+        "duration_seconds": 90
+      }
+    ]
+  },
+  {
+    "id": "connection_pool_exhaustion",
+    "name": "Connection pool exhaustion",
+    "description": "Hold DB connections open from orders-svc to simulate a stuck pool.",
+    "steps": [
+      {
+        "target": "orders-svc",
+        "fault_type": "db_pool_exhaustion",
+        "params": { "hold_count": 12 },
+        "duration_seconds": 60
+      }
+    ]
+  },
+  {
+    "id": "bad_deploy",
+    "name": "Bad catalog deploy",
+    "description": "20% malformed JSON from catalog-svc, tagged as a bad deploy. Rollback is a Tier-2 action later.",
+    "steps": [
+      {
+        "target": "catalog-svc",
+        "fault_type": "malformed_response",
+        "params": { "rate": 0.2, "deploy_id": "catalog-bad-2026-08-09" },
+        "duration_seconds": 90
+      }
+    ]
+  },
+  {
+    "id": "cascading_failure",
+    "name": "Cascading failure (Redis crash)",
+    "description": "Crash Redis so dependent services degrade together; correlator should form one incident.",
+    "steps": [
+      {
+        "target": "redis",
+        "fault_type": "crash",
+        "params": {},
+        "duration_seconds": 30
+      }
+    ]
+  }
+]

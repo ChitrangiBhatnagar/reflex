@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
+import { Shell } from "@/components/Shell";
+import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Reflex",
-  description: "Autonomous SRE platform — Phase 0",
+  title: "Reflex Ops Console",
+  description: "Autonomous SRE platform — live mesh, agents, approvals",
 };
 
 export default function RootLayout({
@@ -12,17 +14,16 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body
-        style={{
-          margin: 0,
-          minHeight: "100vh",
-          background: "#0B1220",
-          color: "#E8EDF6",
-          fontFamily:
-            "Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif",
-        }}
-      >
-        {children}
+      <head>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        <link
+          href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap"
+          rel="stylesheet"
+        />
+      </head>
+      <body className="font-sans antialiased">
+        <Shell>{children}</Shell>
       </body>
     </html>
   );

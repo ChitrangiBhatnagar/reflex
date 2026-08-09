@@ -1,23 +1,20 @@
-"""Reflex API — Phase 0 hello-world with mesh reachability checks."""
+"""Reflex API — Phases 3–5: data layer, agents, REST, WebSocket."""
 
 from __future__ import annotations
 
 import os
+from contextlib import asynccontextmanager
 from typing import Any
 
 import httpx
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-app = FastAPI(title="Reflex API", version="0.0.0-phase0")
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+from app.db.init import init_db
+from app.graph import close_graph_resources, get_graph
+from app.memory import ensure_incident_memory_collection
+from app.routers import approvals, chaos, data, system
+from app.ws import router as ws_router
 
 MESH_TARGETS: dict[str, str] = {
     "gateway": os.getenv("GATEWAY_URL", "http://gateway:8000"),
@@ -33,14 +30,44 @@ MESH_TARGETS: dict[str, str] = {
 }
 
 
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    await init_db()
+    ensure_incident_memory_collection()
+    if os.getenv("SEED_ON_STARTUP", "true").lower() in {"1", "true", "yes"}:
+        from scripts.seed import seed
+
+        await seed()
+    # Warm LangGraph + checkpointer
+    await get_graph()
+    yield
+    await close_graph_resources()
+
+
+app = FastAPI(title="Reflex API", version="0.5.0-phase5", lifespan=lifespan)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+app.include_router(data.router)
+app.include_router(system.router)
+app.include_router(approvals.router)
+app.include_router(chaos.router)
+app.include_router(ws_router)
+
+
 @app.get("/health")
 def health() -> dict[str, str]:
-    return {"status": "ok", "service": "reflex-api", "phase": "0"}
+    return {"status": "ok", "service": "reflex-api", "phase": "5"}
 
 
 @app.get("/reachability")
 async def reachability() -> dict[str, Any]:
-    """Probe every Phase 0 dependency so we can prove the mesh is wired."""
     results: dict[str, Any] = {}
 
     async with httpx.AsyncClient(timeout=3.0) as client:
@@ -54,26 +81,23 @@ async def reachability() -> dict[str, Any]:
             if name == "qdrant":
                 try:
                     r = await client.get(f"{base.rstrip('/')}/readyz")
-                    results[name] = {
-                        "ok": r.status_code == 200,
-                        "status_code": r.status_code,
-                    }
+                    results[name] = {"ok": r.status_code == 200, "status_code": r.status_code}
                 except Exception as exc:  # noqa: BLE001
                     results[name] = {"ok": False, "error": str(exc)}
                 continue
-
             try:
                 r = await client.get(f"{base.rstrip('/')}/health")
                 results[name] = {
                     "ok": r.status_code == 200,
                     "status_code": r.status_code,
-                    "body": r.json() if r.headers.get("content-type", "").startswith("application/json") else r.text,
+                    "body": r.json()
+                    if r.headers.get("content-type", "").startswith("application/json")
+                    else r.text,
                 }
             except Exception as exc:  # noqa: BLE001
                 results[name] = {"ok": False, "error": str(exc)}
 
-    all_ok = all(v.get("ok") for v in results.values())
-    return {"phase": 0, "all_reachable": all_ok, "services": results}
+    return {"phase": 5, "all_reachable": all(v.get("ok") for v in results.values()), "services": results}
 
 
 async def _check_tcp(host: str, port: int) -> dict[str, Any]:
@@ -103,7 +127,6 @@ async def _check_redis() -> dict[str, Any]:
         data = await asyncio.wait_for(reader.read(32), timeout=3.0)
         writer.close()
         await writer.wait_closed()
-        ok = b"PONG" in data
-        return {"ok": ok, "raw": data.decode(errors="replace")}
+        return {"ok": b"PONG" in data, "raw": data.decode(errors="replace")}
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "error": str(exc)}

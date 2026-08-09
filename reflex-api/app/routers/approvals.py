@@ -1,0 +1,76 @@
+"""Approvals inbox + resume interrupted graphs."""
+
+from __future__ import annotations
+
+from typing import Any, Literal
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from app.db.models import Action, Incident
+from app.db.session import get_session
+from app.runner import resume_incident_graph
+
+router = APIRouter(prefix="/api/approvals", tags=["approvals"])
+
+
+class DecideBody(BaseModel):
+    decision: Literal["approved", "rejected"]
+
+
+@router.get("/pending")
+async def pending_approvals(session: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+    stmt = (
+        select(Incident)
+        .where(Incident.status == "awaiting_approval")
+        .options(selectinload(Incident.actions))
+        .order_by(Incident.created_at.desc())
+    )
+    incidents = (await session.execute(stmt)).scalars().all()
+    items = []
+    for inc in incidents:
+        chosen = [a for a in inc.actions if a.is_chosen]
+        items.append(
+            {
+                "incident_id": str(inc.id),
+                "severity": inc.severity,
+                "affected_services": inc.affected_services,
+                "root_cause_signature": inc.root_cause_signature,
+                "root_cause_summary": inc.root_cause_summary,
+                "actions": [
+                    {
+                        "id": str(a.id),
+                        "action_type": a.action_type,
+                        "target_service": a.target_service,
+                        "risk_tier": a.risk_tier,
+                        "predicted_effectiveness": a.predicted_effectiveness,
+                        "status": a.status,
+                    }
+                    for a in chosen
+                ],
+            }
+        )
+    return {"count": len(items), "pending": items}
+
+
+@router.post("/{action_id}/decide")
+async def decide(
+    action_id: UUID,
+    body: DecideBody,
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    action = await session.get(Action, action_id)
+    if not action or not action.incident_id:
+        raise HTTPException(status_code=404, detail="action not found")
+
+    incident = await session.get(Incident, action.incident_id)
+    if not incident:
+        raise HTTPException(status_code=404, detail="incident not found")
+
+    # Warden writes the Approval row after interrupt() resumes.
+    result = await resume_incident_graph(incident.id, body.decision)
+    return {"ok": True, "action_id": str(action_id), "resume": result}

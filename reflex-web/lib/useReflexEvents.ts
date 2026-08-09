@@ -1,0 +1,47 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { wsUrl } from "@/lib/api";
+import type { WsEnvelope } from "@/lib/types";
+
+export function useReflexEvents(onEvent?: (ev: WsEnvelope) => void) {
+  const [connected, setConnected] = useState(false);
+  const [lastEvent, setLastEvent] = useState<WsEnvelope | null>(null);
+  const handler = useRef(onEvent);
+  handler.current = onEvent;
+
+  useEffect(() => {
+    let ws: WebSocket | null = null;
+    let closed = false;
+    let retry: ReturnType<typeof setTimeout> | null = null;
+
+    const connect = () => {
+      if (closed) return;
+      ws = new WebSocket(wsUrl());
+      ws.onopen = () => setConnected(true);
+      ws.onclose = () => {
+        setConnected(false);
+        if (!closed) retry = setTimeout(connect, 2000);
+      };
+      ws.onerror = () => ws?.close();
+      ws.onmessage = (msg) => {
+        try {
+          const data = JSON.parse(msg.data) as WsEnvelope;
+          setLastEvent(data);
+          handler.current?.(data);
+        } catch {
+          // ignore non-json
+        }
+      };
+    };
+
+    connect();
+    return () => {
+      closed = true;
+      if (retry) clearTimeout(retry);
+      ws?.close();
+    };
+  }, []);
+
+  return { connected, lastEvent };
+}

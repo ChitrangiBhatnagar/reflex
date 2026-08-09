@@ -1,70 +1,237 @@
 # Reflex
 
-Reflex is an autonomous SRE (Site Reliability Engineering) platform. It watches a live, sandboxed microservice mesh, detects anomalies, diagnoses root cause with cited evidence, proposes and executes remediations under a risk-tier governance model, and improves from every incident through persisted memory.
+Reflex is an autonomous SRE platform you can run on your laptop. It does not manage your real production cloud. It runs a small fake e-commerce microservice mesh in Docker, breaks that mesh on purpose (chaos), then uses nine specialized agents to detect, diagnose, remediate, verify, and remember what happened — with a human in the loop when risk is high.
 
-This repository is currently at **Phase 0 scaffolding**: Docker Compose wiring, health endpoints, and project structure. Agent logic, full Ops Console UI, and learning loops land in later phases. The full build order is in [PLANNING.md](./PLANNING.md).
+Think of it as a **live ops sandbox with an explainable AI on-call team**, not as a ChatGPT wrapper and not as a finished commercial product yet.
 
-## What this project achieves
+**Current status:** Phases 0–7 complete for the sandbox demo: mesh, chaos, data layer, LangGraph agents, REST/WebSocket API, and Ops Console UI. See [PLANNING.md](./PLANNING.md) for the original build order.
 
-When complete, Reflex can:
+---
 
-- Detect metric deviations on a sandboxed e-commerce-style service mesh
-- Correlate related signals into incidents using service topology
-- Diagnose root cause with evidence (traces, logs, similar past incidents)
-- Plan remediations scored by historical effectiveness
-- Auto-execute low-risk actions; pause for human approval on higher-risk ones
-- Verify that a fix actually restored health
-- Store incident memory in a vector database and update action effectiveness over time
+## How to perceive this project
 
-The design target is a demo-ready, explainable multi-agent system: every agent step writes reasoning and evidence you can inspect in the Ops Console.
+| Perception | Reality |
+|------------|---------|
+| "Another AI chatbot for ops" | No. Agents run as a real LangGraph state machine with cycles, evidence writes, and hard risk gates. |
+| "It will fix my AWS / K8s cluster" | No (not yet). It heals a **sandboxed** mesh inside Docker so demos and learning are safe and repeatable. |
+| "Magic auto-remediation with no oversight" | No. Tier 1 actions can auto-run; Tier 2/3 **pause** until a human approves. |
+| "Dashboard with fake animations" | Target design: Live System Graph, timeline, and reasoning viewer are driven by real `agent_events`, WebSocket fan-out, and metrics — not decorative sine waves. |
+| "Portfolio / recruiting demo" | Yes. The README and demo flow are meant to show systems thinking: topology, governance, explainability, and a learning loop. |
+
+**What a visitor should feel after a full demo:** inject a failure, watch the mesh degrade on the live graph, read why each agent decided what it decided, approve or let a safe fix run, see recovery verify, then see that incident land in memory so the next similar case is smarter.
+
+---
+
+## What a user should expect
+
+### Today (Phases 0–7)
+
+- Full Docker Compose sandbox (mesh + chaos + data + API + Ops Console)
+- Nine-agent LangGraph loop with Tier 2/3 `interrupt()` approvals
+- Ops Console at http://localhost:3000 — Live System Graph, vitals, incidents, approvals, chaos, memory, learning
+- WebSocket `/ws/events` drives live updates
+
+### When the project is "done" (definition in PLANNING.md)
+
+From the Ops Console a person can:
+
+1. Open a **Live System Graph** of the mesh (healthy / degraded / critical)
+2. Go to **Chaos** and inject a Game Day scenario (or a manual fault)
+3. Watch an **incident** open and an **Event Timeline** fill as agents work
+4. Open an incident and read the **Reasoning Viewer** (why + evidence for each step)
+5. If the plan is risky, get an item in **Approvals**; Approve or Reject
+6. See Medic act, Auditor verify, and the graph return to healthy
+7. Browse **Memory** (similar past incidents) and **Learning** (which actions worked for which root causes)
+
+Five canned Game Day scenarios are the demo script and the integration test harness: payments latency, memory leak, connection pool exhaustion, bad deploy, cascading failure.
+
+---
+
+## What this project should do
+
+In one sentence: **observe a broken system, form an incident, prove a root cause, choose a plan, act only within policy, prove the fix, and store the lesson.**
+
+Capabilities when complete:
+
+- Detect metric deviations (statistical baselines, not hard-coded magic thresholds)
+- Correlate related symptoms into one incident using service topology
+- Diagnose with cited evidence (traces, logs, similar past incidents)
+- Score remediation options using historical effectiveness
+- Auto-execute Tier 1; interrupt for Tier 2/3 human approval
+- Re-check health after remediation (same rigor as detection)
+- Persist structured history (Postgres) and semantic memory (Qdrant)
+- Stream live updates to the UI over WebSockets
+
+---
+
+## Start-to-end flow (how a demo / incident runs)
+
+This is the intended journey from a quiet system to a closed loop.
+
+```text
+[You] open Ops Console (localhost:3000)
+        |
+        v
+[Quiet mesh] gateway, auth, catalog, orders, payments, inventory
+        |  metrics/traces -> OTel Collector -> Prometheus
+        v
+[You] Chaos Console -> Inject scenario (e.g. payments latency)
+        |
+        v
+[Chaos Engine] POST /__chaos__ to the target service(s)
+        |
+        v
+[Mesh degrades] latency / errors / crash / pool exhaustion / etc.
+        |  Live System Graph pulses; vitals line spikes
+        v
+[Sentinel] statistical anomaly -> raw_signals
+        |
+        v
+[Correlator] topology + concurrent signals -> one incident (or noise discard)
+        |
+        v
+[Pathologist] traces/logs + Qdrant similar cases -> diagnosis + evidence
+        |
+        v
+[Strategist] action library + action_effectiveness -> scored plan
+        |
+        v
+[Warden] risk-tier policy
+        |-- Tier 1 only ----------> [Medic] execute
+        |-- any Tier 2/3 ---------> interrupt() -> [Approvals UI]
+        |                                Approve/Reject
+        |                                   |
+        +-----------------------------------+
+        v
+[Medic] restart / kill query / scale / rollback / flush / etc. on the mesh
+        |
+        v
+[Auditor] re-sample metrics -> resolved? 
+        |-- no, retries left --> back to Strategist (exclude failed action)
+        |-- no, retries exhausted --> escalate + archive
+        |-- yes -----------------+
+                                 v
+[Archivist] write Postgres + embed into Qdrant incident_memory
+        |
+        v
+[Tutor] update action_effectiveness for this root_cause_signature
+        |
+        v
+[You] see Memory Map + Learning dashboard reflect the new lesson
+```
+
+### Risk-tier governance (how to trust the "auto" part)
+
+- **Tier 1** — low blast radius (e.g. kill a stuck query within bounds). Runs without waiting.
+- **Tier 2** — reversible but consequential (e.g. rollback a deploy). Needs human Approve/Reject (grace period may apply).
+- **Tier 3** — high impact. Must wait for an explicit human decision.
+
+Warden is policy code, not an LLM. Approval uses LangGraph `interrupt()` plus a checkpointer so the graph actually pauses and resumes; it is not a fake modal over a still-running script.
+
+---
+
+## How data flows
+
+```text
+Target services
+    |  OTel traces + metrics
+    v
+OTel Collector -----> Prometheus (time series for graphs / Sentinel inputs)
+    |
+    +---- (signals / health) ----> Reflex API / agents
+
+Chaos Console / API
+    |  inject request
+    v
+Chaos Engine -----> target service /__chaos__
+
+Agent graph (LangGraph)
+    |  every step writes reasoning + evidence
+    v
+PostgreSQL
+    - incidents, signals, agent_events, actions, approvals
+    - action_effectiveness (learning scores)
+    - LangGraph checkpointer (paused graphs survive restarts)
+
+Archivist
+    |  embed symptom + root cause summary
+    v
+Qdrant (incident_memory)  <--- Pathologist queries "have we seen this?"
+
+Redis
+    - event bus / pub-sub
+    |
+    v
+WebSocket /ws/events -----> Ops Console (timeline, graph, status live)
+
+Ops Console (Next.js)
+    |  REST for lists, detail, approve, chaos, memory, learning
+    v
+Reflex API (FastAPI)
+```
+
+**Mental model of the stores:**
+
+| Store | Holds | Used for |
+|-------|--------|----------|
+| PostgreSQL | Incidents, agent steps, actions, approvals, effectiveness | Source of truth, audit trail, Reasoning Viewer |
+| Redis | Live event fan-out | WebSocket push to the UI |
+| Qdrant | Vector memory of past incidents | Similarity search for Pathologist + Memory Map |
+| Prometheus | Metrics from the mesh | Detection, sparklines, verification |
+
+Every agent step should leave a row in `agent_events` with human-readable `reasoning` and an `evidence` payload. If you cannot answer "why did it do that?", the requirement is not met.
+
+---
 
 ## Main components
 
 | Component | Path | Role |
 |-----------|------|------|
-| Ops Console | `reflex-web/` | Next.js UI for incidents, approvals, chaos, memory, and learning |
-| Reflex API | `reflex-api/` | FastAPI backend + LangGraph agent graph, WebSockets, REST |
-| Target system | `target-system/` | Sandboxed mesh Reflex heals (gateway, auth, catalog, orders, payments, inventory, chaos-engine) |
-| Data stores | Compose services | PostgreSQL (state), Redis (events), Qdrant (incident memory) |
-| Observability | `otel-collector/`, `prometheus/` | OpenTelemetry collection and Prometheus metrics |
+| Ops Console | `reflex-web/` | Next.js UI: graph, incidents, approvals, chaos, memory, learning |
+| Reflex API | `reflex-api/` | FastAPI + LangGraph agents, REST, WebSockets |
+| Target system | `target-system/` | Sandboxed mesh + chaos-engine ("the body" Reflex heals) |
+| Data | Compose | PostgreSQL, Redis, Qdrant |
+| Observability | `otel-collector/`, `prometheus/` | Traces and metrics from the mesh |
 
-### Agent graph (planned)
+### Agents (LangGraph nodes)
 
-Nine specialized agents form a cyclical LangGraph `StateGraph`:
+1. **Sentinel** — anomaly detection (statistics, no LLM)
+2. **Correlator** — signal grouping into incidents
+3. **Pathologist** — root cause with cited evidence
+4. **Strategist** — remediation plan using history
+5. **Warden** — risk policy; may interrupt for humans
+6. **Medic** — execute approved actions
+7. **Auditor** — verify recovery
+8. **Archivist** — persist structured + vector memory
+9. **Tutor** — update what worked / failed for next time
 
-1. **Sentinel** – statistical anomaly detection (no LLM)
-2. **Correlator** – groups signals into incidents
-3. **Pathologist** – root-cause diagnosis with cited evidence
-4. **Strategist** – remediation plan using historical effectiveness
-5. **Warden** – risk-tier policy; may `interrupt()` for human approval
-6. **Medic** – executes approved actions against the target system
-7. **Auditor** – verifies the fix worked
-8. **Archivist** – persists incident memory (Postgres + Qdrant)
-9. **Tutor** – updates action effectiveness for future plans
-
-Risk tiers: Tier 1 runs autonomously; Tier 2/3 pause until a human approves.
+---
 
 ## Repository layout
 
 ```
 reflex/
-├── docker-compose.yml          # Full local stack
+├── docker-compose.yml
 ├── .env.example
-├── PLANNING.md                 # Spec and phase-by-phase build plan
-├── reflex-web/                 # Next.js Ops Console
-├── reflex-api/                 # FastAPI + agents
+├── PLANNING.md                 # Full spec and build phases
+├── reflex-web/                 # Ops Console (Next.js)
+├── reflex-api/                 # API + agents (FastAPI / LangGraph)
 ├── target-system/              # Sandboxed microservices + chaos-engine
 ├── otel-collector/
 └── prometheus/
 ```
 
-## Local quickstart (full stack)
+---
+
+## Local quickstart
 
 Requires Docker Desktop (or equivalent) with Compose.
 
 ```bash
+git clone https://github.com/ChitrangiBhatnagar/reflex.git
+cd reflex
 cp .env.example .env
-# Optional: set OPENAI_API_KEY in .env when you reach LLM-backed phases
+# Add OPENAI_API_KEY when you reach LLM-backed agent phases
 docker compose up --build
 ```
 
@@ -77,50 +244,29 @@ docker compose up --build
 | Prometheus | http://localhost:9090 |
 | Qdrant | http://localhost:6333 |
 
-Reachability check after Compose is up:
-
 ```bash
 curl http://localhost:8080/health
 curl http://localhost:8080/reachability
 ```
 
+---
+
 ## Hosting on Vercel
 
-Vercel is a good fit for the **Ops Console only** (`reflex-web`, Next.js). It is **not** a host for the full Reflex stack. Postgres, Redis, Qdrant, Prometheus, the FastAPI agent API, and the target microservices need Docker Compose locally, or another backend host (Railway, Fly.io, Render, ECS, a VM, etc.).
+Vercel fits the **Ops Console only** (`reflex-web`). The API, mesh, databases, and agents need Docker Compose locally or another backend host (Railway, Fly.io, Render, a VM, etc.).
 
-### What Vercel gives you
+1. Import https://github.com/ChitrangiBhatnagar/reflex into [Vercel](https://vercel.com/new)
+2. Set **Root Directory** to `reflex-web`
+3. Deploy (no API env needed for Phase 0 static scaffold)
 
-- Public HTTPS URL for the Next.js Ops Console
-- Automatic deploys from GitHub on push
-- Preview deployments per pull request
-- Edge/CDN delivery for the frontend
-
-### What still must run elsewhere
-
-- `reflex-api` (agents, approvals, WebSockets)
-- `target-system/*` (the mesh and chaos engine)
-- PostgreSQL, Redis, Qdrant, OTel Collector, Prometheus
-
-Until the API is deployed somewhere reachable, a Vercel-hosted console can show static UI but cannot drive live incidents end-to-end.
-
-### Deploy the Ops Console to Vercel
-
-1. Push this repo to GitHub (already at https://github.com/ChitrangiBhatnagar/reflex).
-2. Go to [vercel.com/new](https://vercel.com/new) and import the `reflex` repository.
-3. Set **Root Directory** to `reflex-web` (important: monorepo root is not the Next.js app).
-4. Framework Preset: Next.js. Build command `next build`, output as detected. Leave env vars empty for Phase 0.
-5. Deploy. You get a URL like `https://reflex-xxxx.vercel.app`.
-
-Later, when the API is hosted, add something like `NEXT_PUBLIC_API_URL=https://your-api.example.com` in the Vercel project settings and wire the console to that base URL.
-
-### CLI alternative
+A Vercel-only deploy cannot run live Game Day end to end until `reflex-api` and the mesh are reachable and the console is pointed at them (e.g. `NEXT_PUBLIC_API_URL`).
 
 ```bash
 cd reflex-web
 npx vercel
 ```
 
-Follow the prompts; link the project and deploy. Use `npx vercel --prod` for production.
+---
 
 ## Tech stack
 
@@ -130,11 +276,115 @@ Follow the prompts; link the project and deploy. Use `npx vercel --prod` for pro
 - Observability: OpenTelemetry, Prometheus
 - Runtime: Docker Compose for the full system
 
+---
+
+## What I'd build next (product direction)
+
+- Point agents at a real cluster or staging environment behind the same risk tiers (Aegis / real-infra roadmap)
+- Stronger contextual bandits for Tutor instead of simple frequency scores
+- Grafana alongside Prometheus; richer trace drill-down in the Reasoning Viewer
+- Multi-tenant auth and audit export for demoing to security-minded reviewers
+
+---
+
 ## Documentation
 
-- [PLANNING.md](./PLANNING.md) – mission, schema, agent contracts, API surface, and phase order
-- This README – product overview, local run, and hosting notes
+- [PLANNING.md](./PLANNING.md) — schemas, agent contracts, API, UI routes, Game Day scenarios, phase order, definition of done
+- This README — how to perceive the product, expect the demo, and follow data from chaos to memory
+
+## How to exercise the mesh (Phases 1–2)
+
+```bash
+# Login
+curl -s -X POST http://localhost:8000/api/login \
+  -H 'content-type: application/json' \
+  -d '{"username":"demo","password":"demo"}'
+
+# List products
+curl -s http://localhost:8000/api/products
+
+# Place an order (paste token from login)
+curl -s -X POST http://localhost:8000/api/orders \
+  -H 'content-type: application/json' \
+  -H "authorization: Bearer <token>" \
+  -d '{"product_id":"sku-100","qty":1}'
+
+# List / run chaos scenarios
+curl -s http://localhost:8100/scenarios
+curl -s -X POST http://localhost:8100/inject \
+  -H 'content-type: application/json' \
+  -d '{"scenario_id":"payments_latency_spike"}'
+```
+
+Demo users: `demo` / `demo`, `alice` / `wonderland`.
+
+## Data layer checks (Phase 3)
+
+On API startup, tables are created, the Qdrant `incident_memory` collection is ensured, and a demo incident is seeded (set `SEED_ON_STARTUP=false` to skip).
+
+```bash
+curl -s http://localhost:8080/health
+curl -s http://localhost:8080/api/incidents
+curl -s http://localhost:8080/api/incidents/11111111-1111-1111-1111-111111111111
+curl -s http://localhost:8080/api/incidents/11111111-1111-1111-1111-111111111111/events
+curl -s http://localhost:8080/api/learning/effectiveness
+curl -s http://localhost:8080/api/memory/stats
+curl -s "http://localhost:8080/api/memory/similar?q=payments%20latency"
+```
+
+Re-seed manually inside the API container:
+
+```bash
+docker compose exec reflex-api python -m scripts.seed
+```
+
+## Agent loop + approvals (Phases 4–5)
+
+```bash
+# Inject chaos and schedule an agent run
+curl -s -X POST http://localhost:8080/api/chaos/inject \
+  -H 'content-type: application/json' \
+  -d '{"scenario_id":"connection_pool_exhaustion"}'
+
+# Or start a run without chaos
+curl -s -X POST http://localhost:8080/api/incidents/run \
+  -H 'content-type: application/json' \
+  -d '{"affected_services":["orders-svc"],"severity":"high"}'
+
+# Watch incidents / reasoning
+curl -s http://localhost:8080/api/incidents
+curl -s http://localhost:8080/api/approvals/pending
+
+# Approve a Tier-2/3 action (use action id from pending)
+curl -s -X POST http://localhost:8080/api/approvals/<action_id>/decide \
+  -H 'content-type: application/json' \
+  -d '{"decision":"approved"}'
+
+# Live events (websocat / browser)
+# ws://localhost:8080/ws/events
+```
+
+`bad_deploy` is the scenario that typically pauses for human approval (rollback is Tier 2).
+
+## Ops Console demo walkthrough (Phases 6–7)
+
+1. Open http://localhost:3000 — confirm vitals + Live System Graph render.
+2. Go to **Chaos** → Inject Failure on `connection_pool_exhaustion` (Tier-1 autonomous path).
+3. Return to **Console** — watch graph pulse, vitals spike, incident appear in the feed.
+4. Open the incident — Reasoning Viewer + Decision Graph should fill via WebSocket refreshes.
+5. Inject `bad_deploy` — open **Approvals**, click Approve or Reject.
+6. Check **Memory** map + history, then **Learning** effectiveness table.
+
+```bash
+# Optional API-only smoke
+curl -s http://localhost:8080/api/system/graph | head
+curl -s -X POST http://localhost:8080/api/chaos/inject \
+  -H 'content-type: application/json' \
+  -d '{"scenario_id":"bad_deploy"}'
+```
+
+Frontend env: `NEXT_PUBLIC_API_URL` (default `http://localhost:8080`). Compose bakes this at image build time.
 
 ## Status
 
-Phase 0 complete: compose stack, health checks, and scaffolded packages. Next phases add real agents, persistence, Ops Console pages, chaos scenarios, and learning loops as defined in PLANNING.md.
+Phases 0–7 complete for the sandbox demo loop (mesh → chaos → agents → API → Ops Console). Stretch goals remain: real-infra adapters, richer bandits for Tutor, Grafana.
