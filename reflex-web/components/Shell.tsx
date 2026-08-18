@@ -2,14 +2,23 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import {
+  ChartBarIcon,
+  HardDrivesIcon,
+  LightningIcon,
+  PulseIcon,
+  ShieldCheckIcon,
+} from "@phosphor-icons/react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { useReflexEvents } from "@/lib/useReflexEvents";
 
 const NAV = [
-  { href: "/", label: "Console" },
-  { href: "/chaos", label: "Chaos" },
-  { href: "/approvals", label: "Approvals" },
-  { href: "/memory", label: "Memory" },
-  { href: "/learning", label: "Learning" },
+  { href: "/", label: "Console", icon: PulseIcon },
+  { href: "/chaos", label: "Chaos", icon: LightningIcon },
+  { href: "/approvals", label: "Approvals", icon: ShieldCheckIcon },
+  { href: "/memory", label: "Memory", icon: HardDrivesIcon },
+  { href: "/learning", label: "Learning", icon: ChartBarIcon },
 ];
 
 export function Shell({ children }: { children: React.ReactNode }) {
@@ -17,39 +26,38 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const { connected } = useReflexEvents();
 
   return (
-    <div className="min-h-screen">
-      <header className="border-b border-white/5 bg-ink/80 backdrop-blur">
+    <div className="min-h-svh">
+      <header className="sticky top-0 z-40 border-b bg-background/80 backdrop-blur">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3">
-          <Link href="/" className="font-display text-xl tracking-tight text-mist">
+          <Link href="/" className="font-heading text-xl tracking-tight">
             Reflex
           </Link>
-          <nav className="flex flex-wrap items-center gap-1 text-sm">
+          <nav className="flex flex-wrap items-center gap-1">
             {NAV.map((item) => {
               const active =
                 item.href === "/"
                   ? pathname === "/"
                   : pathname.startsWith(item.href);
+              const Icon = item.icon;
               return (
-                <Link
+                <Button
                   key={item.href}
-                  href={item.href}
-                  className={`rounded px-3 py-1.5 ${
-                    active ? "bg-panel text-healthy" : "text-mute hover:text-mist"
-                  }`}
+                  variant={active ? "secondary" : "ghost"}
+                  size="sm"
+                  render={<Link href={item.href} />}
                 >
+                  <Icon data-icon="inline-start" />
                   {item.label}
-                </Link>
+                </Button>
               );
             })}
           </nav>
-          <div className="flex items-center gap-2 text-xs text-mute">
+          <Badge variant={connected ? "outline" : "destructive"} className="gap-1.5">
             <span
-              className={`inline-block h-2 w-2 rounded-full ${
-                connected ? "bg-healthy" : "bg-critical"
-              }`}
+              className={`size-1.5 rounded-full ${connected ? "bg-healthy" : "bg-critical"}`}
             />
             {connected ? "live" : "offline"}
-          </div>
+          </Badge>
         </div>
       </header>
       <main className="mx-auto max-w-7xl px-4 py-6">{children}</main>

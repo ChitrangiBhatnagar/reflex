@@ -1,6 +1,13 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from "@/components/ui/accordion";
+import { Badge } from "@/components/ui/badge";
 import type { AgentEvent } from "@/lib/types";
 
 export function ReasoningViewer({ events }: { events: AgentEvent[] }) {
@@ -11,42 +18,39 @@ export function ReasoningViewer({ events }: { events: AgentEvent[] }) {
       ),
     [events],
   );
-  const [openId, setOpenId] = useState<string | null>(sorted[0]?.id ?? null);
 
   if (!sorted.length) {
-    return <p className="text-sm text-mute">No agent events yet for this incident.</p>;
+    return <p className="text-sm text-muted-foreground">No agent events yet for this incident.</p>;
   }
 
   return (
-    <div className="space-y-2">
-      {sorted.map((ev) => {
-        const open = openId === ev.id;
-        return (
-          <button
-            key={ev.id}
-            type="button"
-            onClick={() => setOpenId(open ? null : ev.id)}
-            className="w-full rounded border border-white/5 bg-ink/50 px-3 py-2 text-left"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-display text-sm text-healthy">{ev.agent_name}</span>
-              <span className="font-mono text-[11px] text-mute">{ev.step_type}</span>
+    <Accordion defaultValue={[sorted[0]?.id]} className="bg-card">
+      {sorted.map((ev) => (
+        <AccordionItem key={ev.id} value={ev.id}>
+          <AccordionTrigger className="hover:no-underline">
+            <div className="flex min-w-0 flex-1 flex-col items-start gap-1 pr-4">
+              <div className="flex w-full items-center justify-between gap-2">
+                <span className="font-heading text-sm text-healthy">{ev.agent_name}</span>
+                <Badge variant="outline" className="font-mono text-[10px]">
+                  {ev.step_type}
+                </Badge>
+              </div>
+              <p className="font-mono text-xs leading-relaxed text-muted-foreground">
+                {ev.reasoning || "(no reasoning)"}
+              </p>
             </div>
-            <p className="mt-1 font-mono text-xs leading-relaxed text-mist">
-              {ev.reasoning || "(no reasoning)"}
-            </p>
-            {open && (
-              <pre className="mt-2 overflow-x-auto rounded bg-panel p-2 font-mono text-[11px] text-mute">
-                {JSON.stringify(
-                  { confidence: ev.confidence, evidence: ev.evidence, output: ev.output },
-                  null,
-                  2,
-                )}
-              </pre>
-            )}
-          </button>
-        );
-      })}
-    </div>
+          </AccordionTrigger>
+          <AccordionContent>
+            <pre className="overflow-x-auto rounded-xl bg-background p-2 font-mono text-[11px] text-muted-foreground">
+              {JSON.stringify(
+                { confidence: ev.confidence, evidence: ev.evidence, output: ev.output },
+                null,
+                2,
+              )}
+            </pre>
+          </AccordionContent>
+        </AccordionItem>
+      ))}
+    </Accordion>
   );
 }

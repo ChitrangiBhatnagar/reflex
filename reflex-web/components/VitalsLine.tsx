@@ -2,6 +2,7 @@
 
 import { motion } from "framer-motion";
 import { useEffect, useMemo, useState } from "react";
+import { Card, CardContent } from "@/components/ui/card";
 import { apiGet } from "@/lib/api";
 import { useReflexEvents } from "@/lib/useReflexEvents";
 
@@ -90,35 +91,44 @@ export function VitalsLine() {
       : null;
 
   return (
-    <div className="rounded-lg border border-white/5 bg-panel/80 p-3">
-      <div className="mb-2 flex items-center justify-between text-xs text-mute">
-        <span className="font-display tracking-wide text-mist">Vitals</span>
-        <span>aggregate mesh health</span>
-      </div>
-      <svg viewBox="0 0 800 56" className="h-14 w-full overflow-visible">
-        <motion.path
-          d={path || "M0,28 L800,28"}
-          fill="none"
-          stroke="#4FD1C5"
-          strokeWidth="2"
-          initial={false}
-          animate={{ d: path || "M0,28 L800,28" }}
-          transition={{ duration: 0.35 }}
-        />
-        {medicX !== null && (
-          <g>
-            <line x1={medicX} x2={medicX} y1={0} y2={56} stroke="#F5A362" strokeDasharray="3 3" />
-            <text x={medicX + 4} y={12} fill="#F5A362" fontSize="10">
-              medic
-            </text>
-          </g>
+    <Card size="sm">
+      <CardContent>
+        <div className="mb-2 flex items-center justify-between text-xs text-muted-foreground">
+          <span className="font-heading tracking-wide text-foreground">Vitals</span>
+          <span>aggregate mesh health</span>
+        </div>
+        <svg viewBox="0 0 800 56" className="h-14 w-full overflow-visible">
+          <motion.path
+            d={path || "M0,28 L800,28"}
+            fill="none"
+            stroke="var(--healthy)"
+            strokeWidth="2"
+            initial={false}
+            animate={{ d: path || "M0,28 L800,28" }}
+            transition={{ duration: 0.35 }}
+          />
+          {medicX !== null && (
+            <g>
+              <line
+                x1={medicX}
+                x2={medicX}
+                y1={0}
+                y2={56}
+                stroke="var(--anomaly)"
+                strokeDasharray="3 3"
+              />
+              <text x={medicX + 4} y={12} fill="var(--anomaly)" fontSize="10">
+                medic
+              </text>
+            </g>
+          )}
+        </svg>
+        {medicAt && (
+          <p className="mt-1 font-mono text-[10px] text-anomaly">
+            last medic action {new Date(medicAt).toLocaleTimeString()}
+          </p>
         )}
-      </svg>
-      {medicAt && (
-        <p className="mt-1 font-mono text-[10px] text-anomaly">
-          last medic action {new Date(medicAt).toLocaleTimeString()}
-        </p>
-      )}
-    </div>
+      </CardContent>
+    </Card>
   );
 }

@@ -1,15 +1,24 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
+  ChartContainer,
+  ChartLegend,
+  ChartLegendContent,
+  ChartTooltip,
+  ChartTooltipContent,
+  type ChartConfig,
+} from "@/components/ui/chart";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { apiGet } from "@/lib/api";
 
 type EffRow = {
@@ -19,6 +28,11 @@ type EffRow = {
   failure_count: number;
   avg_time_to_resolve_ms?: number | null;
 };
+
+const chartConfig = {
+  success: { label: "Success", color: "var(--healthy)" },
+  failure: { label: "Failure", color: "var(--critical)" },
+} satisfies ChartConfig;
 
 export default function LearningPage() {
   const [rows, setRows] = useState<EffRow[]>([]);
@@ -40,10 +54,6 @@ export default function LearningPage() {
         name: `${r.root_cause_signature.slice(0, 18)}…/${r.action_type}`,
         success: r.success_count,
         failure: r.failure_count,
-        rate:
-          r.success_count + r.failure_count === 0
-            ? 0
-            : Math.round((r.success_count / (r.success_count + r.failure_count)) * 100),
       })),
     [rows],
   );
@@ -57,71 +67,76 @@ export default function LearningPage() {
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="font-display text-3xl text-mist">Learning</h1>
-        <p className="text-sm text-mute">
+        <h1 className="font-heading text-3xl tracking-tight">Learning</h1>
+        <p className="text-sm text-muted-foreground">
           What Reflex has learned — action_effectiveness scored from verified outcomes.
         </p>
       </div>
 
-      <div className="rounded-lg border border-white/5 bg-panel px-4 py-3">
-        <div className="text-xs uppercase tracking-wide text-mute">Autonomous success rate</div>
-        <div className="font-display text-3xl text-healthy">{overall}%</div>
-      </div>
+      <Card size="sm">
+        <CardHeader>
+          <CardDescription className="uppercase tracking-wide">
+            Autonomous success rate
+          </CardDescription>
+          <CardTitle className="font-heading text-3xl text-healthy">{overall}%</CardTitle>
+        </CardHeader>
+      </Card>
 
-      <section className="rounded-lg border border-white/5 bg-panel p-4">
-        <h2 className="mb-3 font-display text-lg text-mist">Effectiveness leaderboard</h2>
-        <div className="h-72 w-full">
+      <Card>
+        <CardHeader>
+          <CardTitle>Effectiveness leaderboard</CardTitle>
+        </CardHeader>
+        <CardContent>
           {chart.length ? (
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartContainer config={chartConfig} className="h-72 w-full">
               <BarChart data={chart}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#1f2a40" />
+                <CartesianGrid vertical={false} />
                 <XAxis dataKey="name" hide />
-                <YAxis tick={{ fill: "#7C8AA5", fontSize: 10 }} />
-                <Tooltip
-                  contentStyle={{ background: "#0B1220", border: "1px solid #1f2a40" }}
-                  labelStyle={{ color: "#E8EDF6" }}
-                />
-                <Bar dataKey="success" fill="#4FD1C5" name="success" />
-                <Bar dataKey="failure" fill="#E4574C" name="failure" />
+                <YAxis />
+                <ChartTooltip content={<ChartTooltipContent />} />
+                <ChartLegend content={<ChartLegendContent />} />
+                <Bar dataKey="success" fill="var(--color-success)" radius={4} />
+                <Bar dataKey="failure" fill="var(--color-failure)" radius={4} />
               </BarChart>
-            </ResponsiveContainer>
+            </ChartContainer>
           ) : (
-            <p className="text-sm text-mute">No learning rows yet — resolve an incident first.</p>
+            <p className="text-sm text-muted-foreground">
+              No learning rows yet — resolve an incident first.
+            </p>
           )}
-        </div>
-      </section>
+        </CardContent>
+      </Card>
 
-      <section className="rounded-lg border border-white/5 bg-panel p-4">
-        <table className="w-full text-left text-sm">
-          <thead className="text-mute">
-            <tr>
-              <th className="py-1">Signature</th>
-              <th>Action</th>
-              <th>Success</th>
-              <th>Failure</th>
-              <th>Avg resolve</th>
-            </tr>
-          </thead>
-          <tbody className="font-mono text-xs">
-            {rows.map((r) => (
-              <tr
-                key={`${r.root_cause_signature}-${r.action_type}`}
-                className="border-t border-white/5"
-              >
-                <td className="py-1">{r.root_cause_signature}</td>
-                <td>{r.action_type}</td>
-                <td className="text-healthy">{r.success_count}</td>
-                <td className="text-critical">{r.failure_count}</td>
-                <td>
-                  {r.avg_time_to_resolve_ms != null
-                    ? `${Math.round(r.avg_time_to_resolve_ms / 1000)}s`
-                    : "—"}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </section>
+      <Card>
+        <CardContent>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Signature</TableHead>
+                <TableHead>Action</TableHead>
+                <TableHead>Success</TableHead>
+                <TableHead>Failure</TableHead>
+                <TableHead>Avg resolve</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody className="font-mono text-xs">
+              {rows.map((r) => (
+                <TableRow key={`${r.root_cause_signature}-${r.action_type}`}>
+                  <TableCell>{r.root_cause_signature}</TableCell>
+                  <TableCell>{r.action_type}</TableCell>
+                  <TableCell className="text-healthy">{r.success_count}</TableCell>
+                  <TableCell className="text-critical">{r.failure_count}</TableCell>
+                  <TableCell>
+                    {r.avg_time_to_resolve_ms != null
+                      ? `${Math.round(r.avg_time_to_resolve_ms / 1000)}s`
+                      : "—"}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
     </div>
   );
 }

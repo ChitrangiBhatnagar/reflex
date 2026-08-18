@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { apiGet } from "@/lib/api";
-import type { IncidentSummary } from "@/lib/types";
-import { useReflexEvents } from "@/lib/useReflexEvents";
+import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { IncidentFeed } from "@/components/IncidentFeed";
 import { SystemGraph } from "@/components/SystemGraph";
 import { VitalsLine } from "@/components/VitalsLine";
+import { apiGet } from "@/lib/api";
+import type { IncidentSummary } from "@/lib/types";
+import { useReflexEvents } from "@/lib/useReflexEvents";
 
 export default function HomePage() {
   const [incidents, setIncidents] = useState<IncidentSummary[]>([]);
@@ -34,17 +35,15 @@ export default function HomePage() {
       (i) => !["resolved", "failed", "escalated"].includes(i.status),
     ).length;
     const resolved = incidents.filter((i) => i.status === "resolved");
-    const auto = resolved.filter((i) => i.status === "resolved").length;
-    // Rough autonomous rate: resolved without awaiting_approval in signature path — use resolved/total
     const rate = total ? Math.round((resolved.length / total) * 100) : 0;
-    return { open, total, rate, resolved: resolved.length, auto };
+    return { open, total, rate, resolved: resolved.length };
   }, [incidents]);
 
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="font-display text-3xl text-mist">Ops Console</h1>
-        <p className="text-sm text-mute">
+        <h1 className="font-heading text-3xl tracking-tight">Ops Console</h1>
+        <p className="text-sm text-muted-foreground">
           Observe the sandboxed mesh, follow agent reasoning, approve risky actions.
         </p>
       </div>
@@ -67,9 +66,11 @@ export default function HomePage() {
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-lg border border-white/5 bg-panel px-4 py-3">
-      <div className="text-xs uppercase tracking-wide text-mute">{label}</div>
-      <div className="font-display text-2xl text-healthy">{value}</div>
-    </div>
+    <Card size="sm">
+      <CardHeader>
+        <CardDescription className="uppercase tracking-wide">{label}</CardDescription>
+        <CardTitle className="font-heading text-2xl text-healthy">{value}</CardTitle>
+      </CardHeader>
+    </Card>
   );
 }

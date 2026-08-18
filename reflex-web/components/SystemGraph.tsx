@@ -2,6 +2,7 @@
 
 import { motion } from "framer-motion";
 import { useEffect, useMemo, useState } from "react";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { apiGet } from "@/lib/api";
 import type { SystemGraphResponse } from "@/lib/types";
 import { useReflexEvents } from "@/lib/useReflexEvents";
@@ -18,9 +19,9 @@ const LAYOUT: Record<string, { x: number; y: number }> = {
 };
 
 function stateColor(state?: string, ok?: boolean): string {
-  if (state === "critical" || ok === false) return "#E4574C";
-  if (state === "degraded") return "#F5A362";
-  return "#4FD1C5";
+  if (state === "critical" || ok === false) return "var(--critical)";
+  if (state === "degraded") return "var(--anomaly)";
+  return "var(--healthy)";
 }
 
 export function SystemGraph({ compact = false }: { compact?: boolean }) {
@@ -72,61 +73,71 @@ export function SystemGraph({ compact = false }: { compact?: boolean }) {
     [edges],
   );
 
+  const svg = (
+    <svg viewBox="0 0 600 360" className={compact ? "h-56 w-full" : "h-[360px] w-full"}>
+      {edgePaths.map((e) => (
+        <line
+          key={e.key}
+          x1={e.x1}
+          y1={e.y1}
+          x2={e.x2}
+          y2={e.y2}
+          stroke="currentColor"
+          className="text-muted-foreground"
+          strokeOpacity="0.35"
+          strokeWidth="1.5"
+        />
+      ))}
+      {nodes.map((n) => {
+        const pos = LAYOUT[n.id] || { x: 40, y: 40 };
+        const health = data?.health?.[n.id];
+        const color = stateColor(health?.state, health?.ok);
+        const pulsing = pulseIds.includes(n.id);
+        return (
+          <g key={n.id} transform={`translate(${pos.x}, ${pos.y})`}>
+            {pulsing && (
+              <motion.circle
+                r={22}
+                fill="none"
+                stroke={color}
+                strokeWidth="2"
+                initial={{ scale: 0.8, opacity: 0.8 }}
+                animate={{ scale: 1.6, opacity: 0 }}
+                transition={{ repeat: Infinity, duration: 1.4, ease: "easeOut" }}
+              />
+            )}
+            <circle r={14} fill="var(--card)" stroke={color} strokeWidth="2.5" />
+            <text
+              y={32}
+              textAnchor="middle"
+              fill="currentColor"
+              className="fill-foreground"
+              fontSize="10"
+              fontFamily="var(--font-heading), ui-monospace, monospace"
+            >
+              {n.id}
+            </text>
+          </g>
+        );
+      })}
+    </svg>
+  );
+
+  if (compact) {
+    return (
+      <Card size="sm">
+        <CardContent>{svg}</CardContent>
+      </Card>
+    );
+  }
+
   return (
-    <div className={`rounded-lg border border-white/5 bg-panel ${compact ? "p-2" : "p-4"}`}>
-      {!compact && (
-        <div className="mb-3 flex items-end justify-between">
-          <div>
-            <h2 className="font-display text-lg text-mist">Live System Graph</h2>
-            <p className="text-sm text-mute">Mesh health from /api/system/graph</p>
-          </div>
-        </div>
-      )}
-      <svg viewBox="0 0 600 360" className={compact ? "h-56 w-full" : "h-[360px] w-full"}>
-        {edgePaths.map((e) => (
-          <line
-            key={e.key}
-            x1={e.x1}
-            y1={e.y1}
-            x2={e.x2}
-            y2={e.y2}
-            stroke="#7C8AA5"
-            strokeOpacity="0.35"
-            strokeWidth="1.5"
-          />
-        ))}
-        {nodes.map((n) => {
-          const pos = LAYOUT[n.id] || { x: 40, y: 40 };
-          const health = data?.health?.[n.id];
-          const color = stateColor(health?.state, health?.ok);
-          const pulsing = pulseIds.includes(n.id);
-          return (
-            <g key={n.id} transform={`translate(${pos.x}, ${pos.y})`}>
-              {pulsing && (
-                <motion.circle
-                  r={22}
-                  fill="none"
-                  stroke={color}
-                  strokeWidth="2"
-                  initial={{ scale: 0.8, opacity: 0.8 }}
-                  animate={{ scale: 1.6, opacity: 0 }}
-                  transition={{ repeat: Infinity, duration: 1.4, ease: "easeOut" }}
-                />
-              )}
-              <circle r={14} fill="#131B2E" stroke={color} strokeWidth="2.5" />
-              <text
-                y={32}
-                textAnchor="middle"
-                fill="#E8EDF6"
-                fontSize="10"
-                fontFamily="IBM Plex Mono, monospace"
-              >
-                {n.id}
-              </text>
-            </g>
-          );
-        })}
-      </svg>
-    </div>
+    <Card>
+      <CardHeader>
+        <CardTitle>Live System Graph</CardTitle>
+        <CardDescription>Mesh health from /api/system/graph</CardDescription>
+      </CardHeader>
+      <CardContent>{svg}</CardContent>
+    </Card>
   );
 }

@@ -3,13 +3,43 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { MemoryMap } from "@/components/MemoryMap";
+import { StatusBadge } from "@/components/status";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { apiGet } from "@/lib/api";
 import type { IncidentSummary } from "@/lib/types";
 
+const STATUSES = [
+  "detected",
+  "correlating",
+  "diagnosing",
+  "planning",
+  "awaiting_approval",
+  "executing",
+  "verifying",
+  "resolved",
+  "escalated",
+  "failed",
+];
+
 export default function MemoryPage() {
   const [incidents, setIncidents] = useState<IncidentSummary[]>([]);
-  const [service, setService] = useState("");
-  const [status, setStatus] = useState("");
+  const [service, setService] = useState("all");
+  const [status, setStatus] = useState("all");
 
   useEffect(() => {
     void (async () => {
@@ -24,8 +54,8 @@ export default function MemoryPage() {
 
   const filtered = useMemo(() => {
     return incidents.filter((i) => {
-      if (status && i.status !== status) return false;
-      if (service && !(i.affected_services || []).includes(service)) return false;
+      if (status !== "all" && i.status !== status) return false;
+      if (service !== "all" && !(i.affected_services || []).includes(service)) return false;
       return true;
     });
   }, [incidents, service, status]);
@@ -39,87 +69,89 @@ export default function MemoryPage() {
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="font-display text-3xl text-mist">Memory</h1>
-        <p className="text-sm text-mute">
+        <h1 className="font-heading text-3xl tracking-tight">Memory</h1>
+        <p className="text-sm text-muted-foreground">
           Institutional memory from Qdrant plus recoverable incident history.
         </p>
       </div>
 
       <MemoryMap />
 
-      <section className="rounded-lg border border-white/5 bg-panel p-4">
-        <h2 className="font-display text-lg text-mist">Recovery History</h2>
-        <div className="mt-3 flex flex-wrap gap-3">
-          <select
-            className="rounded bg-ink px-2 py-1.5 text-sm text-mist"
-            value={service}
-            onChange={(e) => setService(e.target.value)}
-          >
-            <option value="">All services</option>
-            {services.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
-          <select
-            className="rounded bg-ink px-2 py-1.5 text-sm text-mist"
-            value={status}
-            onChange={(e) => setStatus(e.target.value)}
-          >
-            <option value="">All statuses</option>
-            {[
-              "detected",
-              "correlating",
-              "diagnosing",
-              "planning",
-              "awaiting_approval",
-              "executing",
-              "verifying",
-              "resolved",
-              "escalated",
-              "failed",
-            ].map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="mt-3 overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="text-mute">
-              <tr>
-                <th className="py-1">Incident</th>
-                <th>Status</th>
-                <th>Root cause</th>
-                <th>Services</th>
-                <th>Scenario</th>
-              </tr>
-            </thead>
-            <tbody>
+      <Card>
+        <CardHeader>
+          <CardTitle>Recovery History</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <div className="flex flex-wrap gap-3">
+            <Select value={service} onValueChange={(value) => value && setService(value)}>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All services</SelectItem>
+                {services.map((s) => (
+                  <SelectItem key={s} value={s}>
+                    {s}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select value={status} onValueChange={(value) => value && setStatus(value)}>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All statuses</SelectItem>
+                {STATUSES.map((s) => (
+                  <SelectItem key={s} value={s}>
+                    {s}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Incident</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead>Root cause</TableHead>
+                <TableHead>Services</TableHead>
+                <TableHead>Scenario</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {filtered.map((i) => (
-                <tr key={i.id} className="border-t border-white/5">
-                  <td className="py-1">
-                    <Link className="font-mono text-xs text-healthy underline" href={`/incidents/${i.id}`}>
+                <TableRow key={i.id}>
+                  <TableCell>
+                    <Link
+                      className="font-mono text-xs text-primary underline-offset-4 hover:underline"
+                      href={`/incidents/${i.id}`}
+                    >
                       {i.id.slice(0, 8)}
                     </Link>
-                  </td>
-                  <td>{i.status}</td>
-                  <td className="font-mono text-xs">{i.root_cause_signature || "—"}</td>
-                  <td className="font-mono text-xs">{(i.affected_services || []).join(", ")}</td>
-                  <td className="font-mono text-xs">{i.scenario_id || "—"}</td>
-                </tr>
+                  </TableCell>
+                  <TableCell>
+                    <StatusBadge>{i.status}</StatusBadge>
+                  </TableCell>
+                  <TableCell className="font-mono text-xs">
+                    {i.root_cause_signature || "—"}
+                  </TableCell>
+                  <TableCell className="font-mono text-xs">
+                    {(i.affected_services || []).join(", ")}
+                  </TableCell>
+                  <TableCell className="font-mono text-xs">{i.scenario_id || "—"}</TableCell>
+                </TableRow>
               ))}
-            </tbody>
-          </table>
+            </TableBody>
+          </Table>
           {!filtered.length && (
-            <p className="mt-2 text-sm text-mute">
+            <p className="text-sm text-muted-foreground">
               No history yet — run a Game Day scenario from Chaos.
             </p>
           )}
-        </div>
-      </section>
+        </CardContent>
+      </Card>
     </div>
   );
 }

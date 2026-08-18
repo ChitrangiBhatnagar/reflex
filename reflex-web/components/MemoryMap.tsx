@@ -2,7 +2,14 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Scatter, ScatterChart, Tooltip, XAxis, YAxis, ZAxis, ResponsiveContainer } from "recharts";
+import { Scatter, ScatterChart, XAxis, YAxis, ZAxis } from "recharts";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  ChartContainer,
+  ChartTooltip,
+  ChartTooltipContent,
+  type ChartConfig,
+} from "@/components/ui/chart";
 import { apiGet } from "@/lib/api";
 import { useReflexEvents } from "@/lib/useReflexEvents";
 
@@ -16,6 +23,13 @@ type Point = {
     outcome?: string;
   };
 };
+
+const chartConfig = {
+  memory: {
+    label: "Incident",
+    color: "var(--healthy)",
+  },
+} satisfies ChartConfig;
 
 export function MemoryMap() {
   const [points, setPoints] = useState<Point[]>([]);
@@ -40,47 +54,49 @@ export function MemoryMap() {
   }, []);
 
   return (
-    <div className="rounded-lg border border-white/5 bg-panel p-4">
-      <h2 className="font-display text-lg text-mist">Memory Map</h2>
-      <p className="mb-3 text-sm text-mute">2D projection of Qdrant incident_memory vectors</p>
-      <div className="h-72 w-full">
-        <ResponsiveContainer width="100%" height="100%">
+    <Card>
+      <CardHeader>
+        <CardTitle>Memory Map</CardTitle>
+        <CardDescription>2D projection of Qdrant incident_memory vectors</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <ChartContainer config={chartConfig} className="h-72 w-full">
           <ScatterChart>
-            <XAxis type="number" dataKey="x" name="x" tick={{ fill: "#7C8AA5", fontSize: 10 }} />
-            <YAxis type="number" dataKey="y" name="y" tick={{ fill: "#7C8AA5", fontSize: 10 }} />
+            <XAxis type="number" dataKey="x" name="x" tick={{ fontSize: 10 }} />
+            <YAxis type="number" dataKey="y" name="y" tick={{ fontSize: 10 }} />
             <ZAxis range={[60, 60]} />
-            <Tooltip
+            <ChartTooltip
               cursor={{ strokeDasharray: "3 3" }}
-              content={({ payload }) => {
-                const p = payload?.[0]?.payload as Point | undefined;
-                if (!p) return null;
-                return (
-                  <div className="rounded bg-ink px-2 py-1 font-mono text-[11px] text-mist">
-                    {p.payload?.root_cause_signature || p.id}
-                  </div>
-                );
-              }}
+              content={
+                <ChartTooltipContent
+                  hideLabel
+                  formatter={(_value, _name, item) => {
+                    const p = item?.payload as Point | undefined;
+                    return p?.payload?.root_cause_signature || p?.id || "";
+                  }}
+                />
+              }
             />
             <Scatter
               data={points}
-              fill="#4FD1C5"
+              fill="var(--color-memory)"
               onClick={(d) => setSelected(d as unknown as Point)}
             />
           </ScatterChart>
-        </ResponsiveContainer>
-      </div>
-      {selected && (
-        <p className="mt-2 text-sm text-mute">
-          Selected{" "}
-          <Link
-            className="text-healthy underline"
-            href={`/incidents/${selected.payload?.incident_id || selected.id}`}
-          >
-            {selected.payload?.incident_id || selected.id}
-          </Link>{" "}
-          · {selected.payload?.outcome || "unknown outcome"}
-        </p>
-      )}
-    </div>
+        </ChartContainer>
+        {selected && (
+          <p className="mt-2 text-sm text-muted-foreground">
+            Selected{" "}
+            <Link
+              className="text-primary underline-offset-4 hover:underline"
+              href={`/incidents/${selected.payload?.incident_id || selected.id}`}
+            >
+              {selected.payload?.incident_id || selected.id}
+            </Link>{" "}
+            · {selected.payload?.outcome || "unknown outcome"}
+          </p>
+        )}
+      </CardContent>
+    </Card>
   );
 }

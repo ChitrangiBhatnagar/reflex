@@ -8,6 +8,40 @@ Think of it as a **live ops sandbox with an explainable AI on-call team**, not a
 
 ---
 
+## How to look at this project
+
+Pick the lens that matches why you opened the repo.
+
+### If you are using the demo (visitor, reviewer, recruiter)
+
+Treat Reflex as a **live Game Day you can run on a laptop**, not as a chatbot and not as a product you point at AWS.
+
+1. `docker compose up --build`, then open http://localhost:3000
+2. Confirm the Live System Graph is green and the header says **live**
+3. Go to **Chaos** → Inject Failure on `connection_pool_exhaustion` (autonomous Tier-1 path)
+4. Return to **Console** — watch vitals spike, the graph pulse, and an incident appear
+5. Open the incident — read the **Reasoning Viewer** (why each agent acted) and the **Decision Graph**
+6. Inject `bad_deploy` — open **Approvals**, click **Approve** or **Reject** (this is a real LangGraph pause)
+7. Check **Memory** (similar past incidents) and **Learning** (which actions worked)
+
+You should leave with: *it observed a broken mesh, explained itself, gated risky actions, verified the fix, and remembered the lesson.*
+
+### If you are a developer reading the code
+
+Do not start in the UI. The UI is a window onto a real control loop.
+
+| Look here first | Why it matters |
+|-----------------|----------------|
+| `reflex-api/app/graph.py` | Cyclical LangGraph `StateGraph` — not a linear prompt chain |
+| `reflex-api/app/agents/warden.py` | Risk tiers; Tier 2/3 call `interrupt()` |
+| `target-system/` | The sandboxed “body” Reflex heals (chaos lives here, not in the LLM) |
+| `reflex-web/` | Ops Console — Next.js + shadcn/ui (preset `b3HZjKMc76`); WebSocket-driven, not decorative charts |
+| `PLANNING.md` | Contracts, schemas, Game Day scenarios, definition of done |
+
+Judge the work by: topology-aware correlation, cited evidence on every agent step, a real interrupt for human approval, and a write-back to Postgres + Qdrant after resolution. A pretty dashboard without those pieces is not this project.
+
+---
+
 ## How to perceive this project
 
 | Perception | Reality |
@@ -214,7 +248,7 @@ reflex/
 ├── docker-compose.yml
 ├── .env.example
 ├── PLANNING.md                 # Full spec and build phases
-├── reflex-web/                 # Ops Console (Next.js)
+├── reflex-web/                 # Ops Console (Next.js + shadcn/ui)
 ├── reflex-api/                 # API + agents (FastAPI / LangGraph)
 ├── target-system/              # Sandboxed microservices + chaos-engine
 ├── otel-collector/
@@ -231,7 +265,7 @@ Requires Docker Desktop (or equivalent) with Compose.
 git clone https://github.com/ChitrangiBhatnagar/reflex.git
 cd reflex
 cp .env.example .env
-# Add OPENAI_API_KEY when you reach LLM-backed agent phases
+# Add NVIDIA_API_KEY for Nemotron-backed agent reasoning (optional)
 docker compose up --build
 ```
 
@@ -270,11 +304,18 @@ npx vercel
 
 ## Tech stack
 
-- Frontend: Next.js 15, React 19, TypeScript
+- Frontend: Next.js 15, React 19, TypeScript, Tailwind CSS v4, [shadcn/ui](https://ui.shadcn.com) (Maia / olive / amber, preset `b3HZjKMc76`)
 - Backend: Python 3.12, FastAPI, LangGraph
 - Data: PostgreSQL 16, Redis 7, Qdrant
 - Observability: OpenTelemetry, Prometheus
 - Runtime: Docker Compose for the full system
+
+The Ops Console lives in `reflex-web/`. To re-apply the UI preset after cloning or when adding components:
+
+```bash
+cd reflex-web
+npx shadcn@latest apply --preset b3HZjKMc76
+```
 
 ---
 

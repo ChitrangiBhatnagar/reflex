@@ -4,6 +4,18 @@ import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { DecisionGraph } from "@/components/DecisionGraph";
 import { ReasoningViewer } from "@/components/ReasoningViewer";
+import { StatusBadge } from "@/components/status";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { apiGet } from "@/lib/api";
 import type { IncidentDetail } from "@/lib/types";
 import { useReflexEvents } from "@/lib/useReflexEvents";
@@ -37,71 +49,95 @@ export default function IncidentPage() {
     void load();
   }, [id]);
 
-  if (error) return <p className="text-critical">{error}</p>;
-  if (!incident) return <p className="text-mute">Loading incident…</p>;
+  if (error) {
+    return (
+      <Alert variant="destructive">
+        <AlertDescription>{error}</AlertDescription>
+      </Alert>
+    );
+  }
+  if (!incident) {
+    return (
+      <div className="space-y-3">
+        <Skeleton className="h-8 w-64" />
+        <Skeleton className="h-4 w-96" />
+        <Skeleton className="h-48 w-full" />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">
       <div>
-        <p className="font-mono text-xs text-mute">{incident.id}</p>
-        <h1 className="font-display text-3xl text-mist">
+        <p className="font-mono text-xs text-muted-foreground">{incident.id}</p>
+        <h1 className="font-heading text-3xl tracking-tight">
           {incident.root_cause_signature || "Incident"}
         </h1>
-        <p className="text-sm text-mute">{incident.root_cause_summary || "No summary yet."}</p>
-        <div className="mt-2 flex flex-wrap gap-3 text-xs">
-          <Badge>{incident.status}</Badge>
-          <Badge>{incident.severity}</Badge>
-          <Badge>{(incident.affected_services || []).join(", ")}</Badge>
+        <p className="text-sm text-muted-foreground">
+          {incident.root_cause_summary || "No summary yet."}
+        </p>
+        <div className="mt-2 flex flex-wrap gap-2">
+          <StatusBadge>{incident.status}</StatusBadge>
+          <StatusBadge>{incident.severity}</StatusBadge>
+          {(incident.affected_services || []).map((svc) => (
+            <StatusBadge key={svc}>{svc}</StatusBadge>
+          ))}
           {incident.time_to_resolve_ms != null && (
-            <Badge>MTTR {Math.round(incident.time_to_resolve_ms / 1000)}s</Badge>
+            <StatusBadge>MTTR {Math.round(incident.time_to_resolve_ms / 1000)}s</StatusBadge>
           )}
         </div>
       </div>
 
-      <section className="rounded-lg border border-white/5 bg-panel p-4">
-        <h2 className="mb-3 font-display text-lg text-mist">Decision Graph</h2>
-        <DecisionGraph actions={incident.actions || []} />
-      </section>
+      <Card>
+        <CardHeader>
+          <CardTitle>Decision Graph</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <DecisionGraph actions={incident.actions || []} />
+        </CardContent>
+      </Card>
 
-      <section className="rounded-lg border border-white/5 bg-panel p-4">
-        <h2 className="mb-3 font-display text-lg text-mist">Reasoning Viewer</h2>
-        <ReasoningViewer events={incident.agent_events || []} />
-      </section>
+      <Card>
+        <CardHeader>
+          <CardTitle>Reasoning Viewer</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <ReasoningViewer events={incident.agent_events || []} />
+        </CardContent>
+      </Card>
 
-      <section className="rounded-lg border border-white/5 bg-panel p-4">
-        <h2 className="mb-3 font-display text-lg text-mist">Evidence / Signals</h2>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="text-mute">
-              <tr>
-                <th className="py-1">Service</th>
-                <th>Metric</th>
-                <th>Value</th>
-                <th>z</th>
-              </tr>
-            </thead>
-            <tbody className="font-mono text-xs">
+      <Card>
+        <CardHeader>
+          <CardTitle>Evidence / Signals</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Service</TableHead>
+                <TableHead>Metric</TableHead>
+                <TableHead>Value</TableHead>
+                <TableHead>z</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody className="font-mono text-xs">
               {(incident.signals || []).map((s) => (
-                <tr key={s.id} className="border-t border-white/5">
-                  <td className="py-1">{s.service}</td>
-                  <td>{s.metric}</td>
-                  <td>{s.value.toFixed?.(2) ?? s.value}</td>
-                  <td>{s.z_score?.toFixed?.(2) ?? "—"}</td>
-                </tr>
+                <TableRow key={s.id}>
+                  <TableCell>{s.service}</TableCell>
+                  <TableCell>{s.metric}</TableCell>
+                  <TableCell>{s.value.toFixed?.(2) ?? s.value}</TableCell>
+                  <TableCell>{s.z_score?.toFixed?.(2) ?? "—"}</TableCell>
+                </TableRow>
               ))}
-            </tbody>
-          </table>
+            </TableBody>
+          </Table>
           {!incident.signals?.length && (
-            <p className="text-sm text-mute">No stored signals for this incident.</p>
+            <p className="mt-2 text-sm text-muted-foreground">
+              No stored signals for this incident.
+            </p>
           )}
-        </div>
-      </section>
+        </CardContent>
+      </Card>
     </div>
-  );
-}
-
-function Badge({ children }: { children: React.ReactNode }) {
-  return (
-    <span className="rounded bg-ink px-2 py-1 font-mono text-[11px] text-healthy">{children}</span>
   );
 }

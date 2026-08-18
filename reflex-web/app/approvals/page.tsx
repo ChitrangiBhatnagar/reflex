@@ -2,6 +2,20 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { toast } from "sonner";
+import { ShieldCheckIcon } from "@phosphor-icons/react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
+import { StatusBadge } from "@/components/status";
 import { apiGet, apiPost } from "@/lib/api";
 import { useReflexEvents } from "@/lib/useReflexEvents";
 
@@ -50,10 +64,14 @@ export default function ApprovalsPage() {
     setMessage(null);
     try {
       await apiPost(`/api/approvals/${actionId}/decide`, { decision });
-      setMessage(`Decision ${decision} sent — graph resumed.`);
+      const text = `Decision ${decision} sent — graph resumed.`;
+      setMessage(text);
+      toast.success(text);
       await load();
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : "decide failed");
+      const text = e instanceof Error ? e.message : "decide failed";
+      setMessage(text);
+      toast.error(text);
     } finally {
       setBusy(null);
     }
@@ -62,72 +80,87 @@ export default function ApprovalsPage() {
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="font-display text-3xl text-mist">Approvals</h1>
-        <p className="text-sm text-mute">
+        <h1 className="font-heading text-3xl tracking-tight">Approvals</h1>
+        <p className="text-sm text-muted-foreground">
           Tier 2/3 actions pause via LangGraph interrupt until you Approve or Reject.
         </p>
       </div>
-      {message && <p className="font-mono text-xs text-anomaly">{message}</p>}
+      {message && (
+        <Alert>
+          <AlertDescription className="font-mono text-xs">{message}</AlertDescription>
+        </Alert>
+      )}
       {pending.length === 0 ? (
-        <p className="text-sm text-mute">
-          No pending approvals — inject{" "}
-          <Link href="/chaos" className="text-healthy underline">
-            bad_deploy
-          </Link>{" "}
-          to see a Tier-2 pause.
-        </p>
+        <Empty className="border border-dashed">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <ShieldCheckIcon />
+            </EmptyMedia>
+            <EmptyTitle>No pending approvals</EmptyTitle>
+            <EmptyDescription>
+              Inject{" "}
+              <Link href="/chaos" className="text-primary underline-offset-4 hover:underline">
+                bad_deploy
+              </Link>{" "}
+              to see a Tier-2 pause.
+            </EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent />
+        </Empty>
       ) : (
         <ul className="space-y-3">
           {pending.map((item) => (
-            <li key={item.incident_id} className="rounded-lg border border-anomaly/30 bg-panel p-4">
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div>
-                  <Link
-                    href={`/incidents/${item.incident_id}`}
-                    className="font-display text-lg text-mist underline-offset-2 hover:underline"
-                  >
-                    {item.root_cause_signature || item.incident_id.slice(0, 8)}
-                  </Link>
-                  <p className="mt-1 text-sm text-mute">{item.root_cause_summary}</p>
-                  <p className="mt-1 font-mono text-[11px] text-mute">
+            <li key={item.incident_id}>
+              <Card className="ring-anomaly/30">
+                <CardHeader>
+                  <CardTitle>
+                    <Link
+                      href={`/incidents/${item.incident_id}`}
+                      className="underline-offset-2 hover:underline"
+                    >
+                      {item.root_cause_signature || item.incident_id.slice(0, 8)}
+                    </Link>
+                  </CardTitle>
+                  <CardDescription>{item.root_cause_summary}</CardDescription>
+                  <p className="font-mono text-[11px] text-muted-foreground">
                     {(item.affected_services || []).join(", ")} · {item.severity}
                   </p>
-                </div>
-              </div>
-              <div className="mt-3 space-y-2">
-                {item.actions.map((a) => (
-                  <div
-                    key={a.id}
-                    className="flex flex-wrap items-center justify-between gap-3 rounded border border-white/5 bg-ink/50 px-3 py-2"
-                  >
-                    <div>
-                      <div className="font-display text-sm text-mist">{a.action_type}</div>
-                      <div className="font-mono text-[11px] text-mute">
-                        {a.target_service} · tier {a.risk_tier} · score{" "}
-                        {(a.predicted_effectiveness ?? 0).toFixed(2)}
+                </CardHeader>
+                <CardContent className="space-y-2">
+                  {item.actions.map((a) => (
+                    <div
+                      key={a.id}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-background/50 px-3 py-2 ring-1 ring-foreground/10"
+                    >
+                      <div>
+                        <div className="font-heading text-sm">{a.action_type}</div>
+                        <div className="font-mono text-[11px] text-muted-foreground">
+                          {a.target_service} · tier {a.risk_tier} · score{" "}
+                          {(a.predicted_effectiveness ?? 0).toFixed(2)}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <StatusBadge>{a.status}</StatusBadge>
+                        <Button
+                          size="sm"
+                          disabled={busy === a.id}
+                          onClick={() => void decide(a.id, "approved")}
+                        >
+                          Approve
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="destructive"
+                          disabled={busy === a.id}
+                          onClick={() => void decide(a.id, "rejected")}
+                        >
+                          Reject
+                        </Button>
                       </div>
                     </div>
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        disabled={busy === a.id}
-                        onClick={() => void decide(a.id, "approved")}
-                        className="rounded bg-healthy/20 px-3 py-1.5 text-sm text-healthy"
-                      >
-                        Approve
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy === a.id}
-                        onClick={() => void decide(a.id, "rejected")}
-                        className="rounded bg-critical/20 px-3 py-1.5 text-sm text-critical"
-                      >
-                        Reject
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </CardContent>
+              </Card>
             </li>
           ))}
         </ul>
