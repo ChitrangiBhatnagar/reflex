@@ -197,6 +197,12 @@ services:
     build: ./reflex-api
     ports: ["8080:8080"]
     env_file: .env
+    environment:
+      REFLEX_ENV: ${REFLEX_ENV:-sandbox}
+      REFLEX_AUTH_DISABLED: ${REFLEX_AUTH_DISABLED:-true}
+      REFLEX_API_KEY: ${REFLEX_API_KEY:-dev-secret-change-me}
+      REFLEX_API_KEY_SCOPES: ${REFLEX_API_KEY_SCOPES:-read,approve,chaos,write,admin}
+      REFLEX_TENANT_ID: ${REFLEX_TENANT_ID:-default}
     depends_on:
       postgres:
         condition: service_healthy

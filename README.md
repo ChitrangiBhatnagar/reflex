@@ -223,6 +223,7 @@ Every agent step should leave a row in `agent_events` with human-readable `reaso
 |-----------|------|------|
 | Ops Console | `reflex-web/` | Next.js UI: graph, incidents, approvals, chaos, memory, learning |
 | Reflex API | `reflex-api/` | FastAPI + LangGraph agents, REST, WebSockets |
+| Reflex MCP | `reflex-mcp/` | MCP server exposing incidents, approvals, chaos, memory to AI clients |
 | Target system | `target-system/` | Sandboxed mesh + chaos-engine ("the body" Reflex heals) |
 | Data | Compose | PostgreSQL, Redis, Qdrant |
 | Observability | `otel-collector/`, `prometheus/` | Traces and metrics from the mesh |
@@ -247,9 +248,11 @@ Every agent step should leave a row in `agent_events` with human-readable `reaso
 reflex/
 ├── docker-compose.yml
 ├── .env.example
+├── .cursor/mcp.json            # Example Cursor MCP config
 ├── PLANNING.md                 # Full spec and build phases
 ├── reflex-web/                 # Ops Console (Next.js + shadcn/ui)
 ├── reflex-api/                 # API + agents (FastAPI / LangGraph)
+├── reflex-mcp/                 # MCP server for Cursor / Claude Desktop
 ├── target-system/              # Sandboxed microservices + chaos-engine
 ├── otel-collector/
 └── prometheus/
@@ -425,6 +428,16 @@ curl -s -X POST http://localhost:8080/api/chaos/inject \
 ```
 
 Frontend env: `NEXT_PUBLIC_API_URL` (default `http://localhost:8080`). Compose bakes this at image build time.
+
+## MCP (Cursor / Claude Desktop)
+
+Reflex exposes incidents, approvals, chaos, memory, and system health as MCP tools via the `reflex-mcp` package.
+
+```bash
+cd reflex-mcp && pip install -e .
+```
+
+Copy auth vars from `.env.example` (`REFLEX_API_KEY`, `REFLEX_AUTH_DISABLED`). Project MCP config lives in [`.cursor/mcp.json`](./.cursor/mcp.json). Full tool list and scopes: [reflex-mcp/README.md](./reflex-mcp/README.md).
 
 ## Status
 

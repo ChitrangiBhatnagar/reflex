@@ -15,8 +15,11 @@ pip install -e .
 |----------|---------|-------------|
 | `REFLEX_API_URL` | `http://localhost:8080` | Reflex API base URL |
 | `REFLEX_API_KEY` | (empty) | API key (`X-Reflex-Api-Key`) |
-| `REFLEX_MODE` | `sandbox` | `sandbox` \| `staging` \| `production` |
+| `REFLEX_ENV` | `sandbox` | `sandbox` \| `staging` \| `production` |
 | `REFLEX_TENANT_ID` | `default` | Tenant header for multi-tenant deployments |
+| `REFLEX_HTTP_TIMEOUT` | `30` | HTTP client timeout (seconds) |
+
+`REFLEX_MODE` is accepted as a legacy alias for `REFLEX_ENV`.
 
 ### API keys on reflex-api
 
@@ -52,7 +55,7 @@ Add to `.cursor/mcp.json` (project) or user MCP settings:
       "env": {
         "REFLEX_API_URL": "http://localhost:8080",
         "REFLEX_API_KEY": "dev-secret-change-me",
-        "REFLEX_MODE": "sandbox"
+        "REFLEX_ENV": "sandbox"
       }
     }
   }
@@ -88,12 +91,12 @@ Or run via module:
 | `reflex_get_incident` | read | Full detail |
 | `reflex_pending_approvals` | read | Approval inbox |
 | `reflex_decide_approval` | approve | Resume graph |
-| `reflex_chaos_inject` | chaos | Disabled in `production` mode |
+| `reflex_chaos_inject` | chaos | Disabled when `REFLEX_ENV=production` |
 | `reflex_learning_effectiveness` | read | Learning table |
 
 ## Production mode
 
-Set `REFLEX_MODE=production` on the MCP server to block chaos inject tools client-side. Also set `REFLEX_ENV=production` on `reflex-api` to block chaos at the API layer.
+Set `REFLEX_ENV=production` on the MCP server to block chaos inject client-side. Also set `REFLEX_ENV=production` on `reflex-api` to block chaos at the API layer.
 
 ## Dev
 

@@ -106,22 +106,21 @@ def resolve_auth(request: Request, api_key: str | None = Security(_api_key_heade
 
 
 def require_scope(*scopes: str) -> Callable:
+    """Require the caller to hold at least one of the given scopes (OR semantics)."""
     needed = frozenset(scopes)
 
     async def _dep(
         auth: AuthContext | None = Depends(resolve_auth),
     ) -> AuthContext:
         if auth is None:
-            return AuthContext(key_id="public", scopes=frozenset({SCOPE_READ}))
+            raise HTTPException(status_code=401, detail="authentication required")
         if auth.has_scope(SCOPE_ADMIN):
             return auth
-        if not needed.intersection(auth.scopes) and not needed <= auth.scopes:
-            # allow if any required scope is present
-            if not any(auth.has_scope(s) for s in needed):
-                raise HTTPException(
-                    status_code=403,
-                    detail=f"insufficient scope; need one of: {', '.join(sorted(needed))}",
-                )
+        if not any(auth.has_scope(s) for s in needed):
+            raise HTTPException(
+                status_code=403,
+                detail=f"insufficient scope; need one of: {', '.join(sorted(needed))}",
+            )
         return auth
 
     return _dep

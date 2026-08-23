@@ -134,13 +134,13 @@ def reflex_chaos_inject(
     duration_seconds: int = 60,
     latency_ms: int = 3000,
 ) -> str:
-    """Inject chaos fault and schedule agent run. Blocked when REFLEX_MODE=production."""
-    if not chaos_allowed(_settings.mode):
+    """Inject chaos fault and schedule agent run. Blocked when REFLEX_ENV=production."""
+    if not chaos_allowed(_settings.env):
         return json.dumps(
             {
                 "error": "chaos inject disabled",
-                "mode": _settings.mode,
-                "hint": "Set REFLEX_MODE=sandbox or staging",
+                "env": _settings.env,
+                "hint": "Set REFLEX_ENV=sandbox or staging",
             }
         )
     body: dict[str, Any] = {}
