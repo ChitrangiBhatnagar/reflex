@@ -7,8 +7,10 @@ import os
 from typing import Any
 
 import httpx
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
+from app.auth import AuthContext, require_scope, SCOPE_CHAOS, SCOPE_READ
+from app.audit import audit_event
 from app.events import publish_event
 from app.runner import start_incident_graph
 
@@ -18,7 +20,9 @@ CHAOS_ENGINE_URL = os.getenv("CHAOS_ENGINE_URL", "http://chaos-engine:8100")
 
 
 @router.get("/scenarios")
-async def scenarios() -> Any:
+async def scenarios(
+    auth: AuthContext = Depends(require_scope(SCOPE_READ)),
+) -> Any:
     async with httpx.AsyncClient(timeout=10.0) as client:
         r = await client.get(f"{CHAOS_ENGINE_URL.rstrip('/')}/scenarios")
         if r.status_code != 200:
@@ -27,7 +31,20 @@ async def scenarios() -> Any:
 
 
 @router.post("/inject")
-async def inject(body: dict[str, Any]) -> dict[str, Any]:
+async def inject(
+    body: dict[str, Any],
+    auth: AuthContext = Depends(require_scope(SCOPE_CHAOS)),
+) -> dict[str, Any]:
+    env = os.getenv("REFLEX_ENV", "sandbox").lower()
+    if env == "production":
+        raise HTTPException(status_code=403, detail="chaos inject disabled in production")
+
+    audit_event(
+        actor=auth.key_id,
+        action="chaos.inject",
+        resource=body.get("scenario_id") or body.get("service", "manual"),
+        detail={"body": body},
+    )
     async with httpx.AsyncClient(timeout=30.0) as client:
         r = await client.post(f"{CHAOS_ENGINE_URL.rstrip('/')}/inject", json=body)
         try:
@@ -54,7 +71,6 @@ async def inject(body: dict[str, Any]) -> dict[str, Any]:
     elif body.get("service"):
         affected = [body["service"]]
 
-    # Kick the agent loop in the background so the HTTP response stays snappy.
     async def _run() -> None:
         await asyncio.sleep(1.0)
         await start_incident_graph(

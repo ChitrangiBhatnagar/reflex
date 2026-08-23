@@ -11,6 +11,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.auth import AuthContext, require_scope, SCOPE_APPROVE, SCOPE_READ
+from app.audit import audit_event
 from app.db.models import Action, Incident
 from app.db.session import get_session
 from app.runner import resume_incident_graph
@@ -23,7 +25,10 @@ class DecideBody(BaseModel):
 
 
 @router.get("/pending")
-async def pending_approvals(session: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+async def pending_approvals(
+    session: AsyncSession = Depends(get_session),
+    auth: AuthContext = Depends(require_scope(SCOPE_READ)),
+) -> dict[str, Any]:
     stmt = (
         select(Incident)
         .where(Incident.status == "awaiting_approval")
@@ -62,6 +67,7 @@ async def decide(
     action_id: UUID,
     body: DecideBody,
     session: AsyncSession = Depends(get_session),
+    auth: AuthContext = Depends(require_scope(SCOPE_APPROVE)),
 ) -> dict[str, Any]:
     action = await session.get(Action, action_id)
     if not action or not action.incident_id:
@@ -72,5 +78,11 @@ async def decide(
         raise HTTPException(status_code=404, detail="incident not found")
 
     # Warden writes the Approval row after interrupt() resumes.
+    audit_event(
+        actor=auth.key_id,
+        action="approval.decide",
+        resource=str(action_id),
+        detail={"decision": body.decision, "incident_id": str(incident.id)},
+    )
     result = await resume_incident_graph(incident.id, body.decision)
     return {"ok": True, "action_id": str(action_id), "resume": result}

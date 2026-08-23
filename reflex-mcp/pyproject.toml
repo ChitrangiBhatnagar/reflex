@@ -1,0 +1,20 @@
+[project]
+name = "reflex-mcp"
+version = "0.1.0"
+description = "Model Context Protocol server for Reflex autonomous SRE platform"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "httpx>=0.28.1",
+  "mcp>=1.6.0,<2",
+]
+
+[project.scripts]
+reflex-mcp = "reflex_mcp.server:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
