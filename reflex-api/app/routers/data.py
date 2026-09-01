@@ -19,6 +19,20 @@ from app.memory import collection_stats, search_similar
 router = APIRouter(prefix="/api", tags=["data"])
 
 
+def _event_row(e: AgentEvent) -> dict[str, Any]:
+    return {
+        "id": str(e.id),
+        "incident_id": str(e.incident_id) if e.incident_id else None,
+        "agent_name": e.agent_name,
+        "step_type": e.step_type,
+        "reasoning": e.reasoning,
+        "confidence": e.confidence,
+        "evidence": e.evidence,
+        "output": e.output,
+        "created_at": e.created_at.isoformat() if e.created_at else None,
+    }
+
+
 @router.get("/incidents")
 async def list_incidents(
     status: str | None = None,
@@ -97,19 +111,7 @@ async def get_incident(
             }
             for s in incident.signals
         ],
-        "agent_events": [
-            {
-                "id": str(e.id),
-                "agent_name": e.agent_name,
-                "step_type": e.step_type,
-                "reasoning": e.reasoning,
-                "confidence": e.confidence,
-                "output": e.output,
-                "evidence": e.evidence,
-                "created_at": e.created_at.isoformat() if e.created_at else None,
-            }
-            for e in events
-        ],
+        "agent_events": [_event_row(e) for e in events],
         "actions": [
             {
                 "id": str(a.id),
@@ -140,20 +142,21 @@ async def list_events(
     return {
         "incident_id": str(incident_id),
         "count": len(rows),
-        "events": [
-            {
-                "id": str(e.id),
-                "agent_name": e.agent_name,
-                "step_type": e.step_type,
-                "reasoning": e.reasoning,
-                "confidence": e.confidence,
-                "evidence": e.evidence,
-                "output": e.output,
-                "created_at": e.created_at.isoformat() if e.created_at else None,
-            }
-            for e in rows
-        ],
+        "events": [_event_row(e) for e in rows],
     }
+
+
+@router.get("/events/recent")
+async def recent_events(
+    limit: int = Query(50, ge=1, le=200),
+    session: AsyncSession = Depends(get_session),
+    auth: AuthContext = Depends(require_scope(SCOPE_READ)),
+) -> dict[str, Any]:
+    """Global agent event stream seed for the Ops Console timeline."""
+    stmt = select(AgentEvent).order_by(AgentEvent.created_at.desc()).limit(limit)
+    rows = (await session.execute(stmt)).scalars().all()
+    events = [_event_row(e) for e in reversed(rows)]
+    return {"count": len(events), "events": events}
 
 
 @router.get("/learning/effectiveness")

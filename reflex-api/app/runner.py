@@ -134,10 +134,23 @@ async def start_incident_graph(
     }
 
 
-async def resume_incident_graph(incident_id: str | UUID, decision: str) -> dict[str, Any]:
+async def resume_incident_graph(
+    incident_id: str | UUID,
+    decision: str,
+    *,
+    via: str | None = None,
+) -> dict[str, Any]:
+    from app.grace import cancel_grace, clear_grace_deadline
+
+    cancel_grace(str(incident_id))
+    await clear_grace_deadline(str(incident_id))
+
     graph = await get_graph()
     config = {"configurable": {"thread_id": str(incident_id)}}
-    result = await graph.ainvoke(Command(resume={"decision": decision}), config=config)
+    resume_payload: dict[str, str] = {"decision": decision}
+    if via:
+        resume_payload["via"] = via
+    result = await graph.ainvoke(Command(resume=resume_payload), config=config)
     snapshot = await graph.aget_state(config)
     interrupted = bool(snapshot and snapshot.tasks and any(getattr(t, "interrupts", None) for t in snapshot.tasks))
     return {

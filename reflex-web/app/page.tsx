@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { EventTimeline } from "@/components/EventTimeline";
 import { IncidentFeed } from "@/components/IncidentFeed";
 import { SystemGraph } from "@/components/SystemGraph";
 import { VitalsLine } from "@/components/VitalsLine";
@@ -60,6 +61,8 @@ export default function HomePage() {
         <SystemGraph />
         <IncidentFeed />
       </div>
+
+      <EventTimeline />
     </div>
   );
 }

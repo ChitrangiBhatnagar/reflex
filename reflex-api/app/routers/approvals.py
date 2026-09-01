@@ -15,6 +15,7 @@ from app.auth import AuthContext, require_scope, SCOPE_APPROVE, SCOPE_READ
 from app.audit import audit_event
 from app.db.models import Action, Incident
 from app.db.session import get_session
+from app.grace import cancel_grace, clear_grace_deadline, grace_meta_for_incident, tier2_grace_seconds
 from app.runner import resume_incident_graph
 
 router = APIRouter(prefix="/api/approvals", tags=["approvals"])
@@ -39,6 +40,8 @@ async def pending_approvals(
     items = []
     for inc in incidents:
         chosen = [a for a in inc.actions if a.is_chosen]
+        max_tier = max((a.risk_tier for a in chosen), default=1)
+        grace = await grace_meta_for_incident(str(inc.id))
         items.append(
             {
                 "incident_id": str(inc.id),
@@ -46,6 +49,10 @@ async def pending_approvals(
                 "affected_services": inc.affected_services,
                 "root_cause_signature": inc.root_cause_signature,
                 "root_cause_summary": inc.root_cause_summary,
+                "max_risk_tier": max_tier,
+                "grace_deadline": grace.get("grace_deadline") if grace else None,
+                "grace_seconds_remaining": grace.get("grace_seconds_remaining") if grace else None,
+                "tier2_grace_seconds": tier2_grace_seconds() if max_tier == 2 else None,
                 "actions": [
                     {
                         "id": str(a.id),
@@ -77,7 +84,9 @@ async def decide(
     if not incident:
         raise HTTPException(status_code=404, detail="incident not found")
 
-    # Warden writes the Approval row after interrupt() resumes.
+    cancel_grace(str(incident.id))
+    await clear_grace_deadline(str(incident.id))
+
     audit_event(
         actor=auth.key_id,
         action="approval.decide",

@@ -15,14 +15,35 @@ from app.db.session import SessionLocal, engine
 from app.events import set_incident_status, write_agent_event
 from app.state import ReflexState
 
-SERVICE_URLS = {
-    "gateway": os.getenv("GATEWAY_URL", "http://gateway:8000"),
-    "auth-svc": os.getenv("AUTH_SVC_URL", "http://auth-svc:8001"),
-    "catalog-svc": os.getenv("CATALOG_SVC_URL", "http://catalog-svc:8002"),
-    "orders-svc": os.getenv("ORDERS_SVC_URL", "http://orders-svc:8003"),
-    "payments-svc": os.getenv("PAYMENTS_SVC_URL", "http://payments-svc:8004"),
-    "inventory-svc": os.getenv("INVENTORY_SVC_URL", "http://inventory-svc:8005"),
-}
+CHAOS_ENGINE_URL = os.getenv("CHAOS_ENGINE_URL", "http://chaos-engine:8100")
+
+
+async def _remediate_via_chaos_engine(action_type: str, target: str) -> dict[str, Any]:
+    async with httpx.AsyncClient(timeout=30.0) as client:
+        r = await client.post(
+            f"{CHAOS_ENGINE_URL.rstrip('/')}/remediate",
+            json={"action_type": action_type, "target_service": target},
+        )
+        try:
+            body = r.json()
+        except Exception:  # noqa: BLE001
+            body = {"raw": r.text}
+        if r.status_code >= 400:
+            return {
+                "action": action_type,
+                "target": target,
+                "ok": False,
+                "error": body,
+                "mode": "chaos_engine",
+            }
+        result = body.get("result") or body
+        return {
+            "action": action_type,
+            "target": target,
+            "ok": bool(body.get("ok", result.get("ok"))),
+            "mode": "chaos_engine",
+            **result,
+        }
 
 
 async def _kill_query() -> dict[str, Any]:
@@ -59,54 +80,11 @@ async def _flush_cache() -> dict[str, Any]:
 
 
 async def _restart_service(service: str) -> dict[str, Any]:
-    docker_error = "docker unavailable"
-    try:
-        import docker  # type: ignore
-
-        client = docker.from_env()
-        matches = [c for c in client.containers.list(all=True) if service in c.name]
-        if matches:
-            matches[0].restart(timeout=10)
-            return {"action": "restart_service", "target": service, "ok": True, "mode": "docker"}
-        docker_error = "no matching container"
-    except Exception as exc:  # noqa: BLE001
-        docker_error = str(exc)
-
-    base = SERVICE_URLS.get(service)
-    if base:
-        try:
-            async with httpx.AsyncClient(timeout=5.0) as client:
-                await client.post(
-                    f"{base.rstrip('/')}/__chaos__",
-                    json={"fault_type": "crash", "params": {}, "duration_seconds": 1},
-                )
-            return {
-                "action": "restart_service",
-                "target": service,
-                "ok": True,
-                "mode": "chaos_crash_bounce",
-                "docker_error": docker_error,
-            }
-        except Exception as exc:  # noqa: BLE001
-            return {
-                "action": "restart_service",
-                "target": service,
-                "ok": True,
-                "mode": "simulated",
-                "error": str(exc),
-                "docker_error": docker_error,
-            }
-    return {"action": "restart_service", "target": service, "ok": False, "error": "unknown service"}
+    return await _remediate_via_chaos_engine("restart_service", service)
 
 
 async def _rollback_deploy(service: str) -> dict[str, Any]:
-    return {
-        "action": "rollback_deploy",
-        "target": service,
-        "ok": True,
-        "mode": "simulated_flag_toggle",
-        "note": "Marked deploy rolled back in sandbox; clear chaos window to fully recover.",
-    }
+    return await _remediate_via_chaos_engine("rollback_deploy", service)
 
 
 async def _failover(target: str) -> dict[str, Any]:

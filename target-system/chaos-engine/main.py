@@ -44,6 +44,126 @@ class ScenarioInject(BaseModel):
     scenario_id: str
 
 
+class RemediateRequest(BaseModel):
+    action_type: str
+    target_service: str
+    params: dict[str, Any] = Field(default_factory=dict)
+
+
+def _find_compose_container(service: str):
+    """Match a running compose container for the given mesh service id."""
+    import docker  # type: ignore
+
+    client = docker.from_env()
+    project = os.getenv("COMPOSE_PROJECT_NAME", "reflex").lower()
+    candidates = [
+        c
+        for c in client.containers.list(all=True)
+        if service in c.name and project in c.name.lower()
+    ]
+    if not candidates:
+        candidates = [c for c in client.containers.list(all=True) if service in c.name]
+    return candidates[0] if candidates else None
+
+
+async def _clear_service_chaos(service: str) -> dict[str, Any]:
+    if service == "redis":
+        return {"target": "redis", "ok": True, "note": "redis has no chaos endpoint"}
+    base = SERVICE_URLS.get(service)
+    if not base:
+        return {"target": service, "ok": False, "error": "unknown service"}
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        r = await client.post(f"{base.rstrip('/')}/__chaos__/clear")
+        try:
+            body = r.json()
+        except Exception:  # noqa: BLE001
+            body = {"raw": r.text}
+        return {"target": service, "status_code": r.status_code, "response": body, "ok": r.status_code < 400}
+
+
+async def _restart_service(service: str) -> dict[str, Any]:
+    if service == "redis":
+        return await _crash_redis()
+
+    docker_error = "docker unavailable"
+    try:
+        container = _find_compose_container(service)
+        if container:
+            container.restart(timeout=15)
+            return {
+                "action": "restart_service",
+                "target": service,
+                "ok": True,
+                "mode": "docker",
+                "container": container.name,
+            }
+        docker_error = "no matching container"
+    except Exception as exc:  # noqa: BLE001
+        docker_error = str(exc)
+
+    cleared = await _clear_service_chaos(service)
+    base = SERVICE_URLS.get(service)
+    if base:
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                await client.post(
+                    f"{base.rstrip('/')}/__chaos__",
+                    json={"fault_type": "crash", "params": {}, "duration_seconds": 1},
+                )
+            return {
+                "action": "restart_service",
+                "target": service,
+                "ok": True,
+                "mode": "chaos_crash_bounce",
+                "cleared": cleared,
+                "docker_error": docker_error,
+            }
+        except Exception as exc:  # noqa: BLE001
+            return {
+                "action": "restart_service",
+                "target": service,
+                "ok": False,
+                "error": str(exc),
+                "docker_error": docker_error,
+                "cleared": cleared,
+            }
+    return {
+        "action": "restart_service",
+        "target": service,
+        "ok": False,
+        "error": "unknown service",
+        "docker_error": docker_error,
+    }
+
+
+async def _rollback_deploy(service: str) -> dict[str, Any]:
+    cleared = await _clear_service_chaos(service)
+    return {
+        "action": "rollback_deploy",
+        "target": service,
+        "ok": cleared.get("ok", True),
+        "mode": "clear_chaos_faults",
+        "cleared": cleared,
+        "note": "Cleared active chaos faults to simulate deploy rollback in sandbox.",
+    }
+
+
+@app.post("/remediate")
+async def remediate(body: RemediateRequest) -> dict[str, Any]:
+    """Execute sandbox remediation (Docker restart or chaos clear). Used by Medic."""
+    action = body.action_type
+    target = body.target_service
+    if action == "restart_service":
+        result = await _restart_service(target)
+    elif action == "rollback_deploy":
+        result = await _rollback_deploy(target)
+    elif action == "clear_chaos":
+        result = await _clear_service_chaos(target)
+    else:
+        raise HTTPException(status_code=400, detail=f"unsupported remediate action: {action}")
+    return {"ok": bool(result.get("ok")), "result": result}
+
+
 @app.get("/health")
 def health() -> dict[str, Any]:
     return {"status": "ok", "service": SERVICE_NAME, "phase": PHASE, "scenarios": len(SCENARIOS)}

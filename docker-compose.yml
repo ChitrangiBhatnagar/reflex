@@ -126,10 +126,13 @@ services:
       context: ./target-system
       dockerfile: chaos-engine/Dockerfile
     ports: ["8100:8100"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
     environment:
       <<: *mesh-env
       SERVICE_NAME: chaos-engine
       PORT: "8100"
+      COMPOSE_PROJECT_NAME: reflex
     depends_on:
       - gateway
       - auth-svc

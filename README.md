@@ -288,6 +288,28 @@ curl http://localhost:8080/reachability
 
 ---
 
+## MCP (Cursor / Claude Desktop)
+
+Reflex exposes a [Model Context Protocol](https://modelcontextprotocol.io) server so agents in Cursor or Claude Desktop can read incidents, approve remediations, and (in sandbox) inject chaos.
+
+1. Start the stack: `docker compose up --build`
+2. Install the MCP package: `cd reflex-mcp && pip install -e .`
+3. Copy or merge [`.cursor/mcp.json`](./.cursor/mcp.json) into your project or user MCP settings
+4. Set `REFLEX_API_KEY` to match `.env` (default `dev-secret-change-me` when auth is enabled)
+
+With `REFLEX_AUTH_DISABLED=true` (default for local demo), the API accepts unauthenticated calls; the MCP server still sends the key when configured.
+
+| MCP tool | API scope | Notes |
+|----------|-----------|-------|
+| `reflex_list_incidents`, `reflex_system_graph`, … | `read` | Topology, incidents, memory, learning |
+| `reflex_decide_approval` | `approve` | Resume paused LangGraph runs |
+| `reflex_chaos_inject` | `chaos` | Blocked when `REFLEX_ENV=production` |
+| `reflex_start_incident_run` | `write` | Manual agent run without chaos |
+
+See [reflex-mcp/README.md](./reflex-mcp/README.md) for the full tool list and configuration.
+
+---
+
 ## Hosting on Vercel
 
 Vercel fits the **Ops Console only** (`reflex-web`). The API, mesh, databases, and agents need Docker Compose locally or another backend host (Railway, Fly.io, Render, a VM, etc.).
@@ -428,16 +450,6 @@ curl -s -X POST http://localhost:8080/api/chaos/inject \
 ```
 
 Frontend env: `NEXT_PUBLIC_API_URL` (default `http://localhost:8080`). Compose bakes this at image build time.
-
-## MCP (Cursor / Claude Desktop)
-
-Reflex exposes incidents, approvals, chaos, memory, and system health as MCP tools via the `reflex-mcp` package.
-
-```bash
-cd reflex-mcp && pip install -e .
-```
-
-Copy auth vars from `.env.example` (`REFLEX_API_KEY`, `REFLEX_AUTH_DISABLED`). Project MCP config lives in [`.cursor/mcp.json`](./.cursor/mcp.json). Full tool list and scopes: [reflex-mcp/README.md](./reflex-mcp/README.md).
 
 ## Status
 
