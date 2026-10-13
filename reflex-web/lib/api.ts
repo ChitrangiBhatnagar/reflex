@@ -1,3 +1,5 @@
+import { demoGet, demoPost, isDemoMode } from "@/lib/demo";
+
 const DEFAULT_API = "http://localhost:8080";
 
 export function apiBase(): string {
@@ -13,6 +15,7 @@ export function wsUrl(): string {
 }
 
 export async function apiGet<T>(path: string): Promise<T> {
+  if (isDemoMode()) return demoGet<T>(path);
   const res = await fetch(`${apiBase()}${path}`, { cache: "no-store" });
   if (!res.ok) {
     throw new Error(`${path} failed: ${res.status}`);
@@ -21,6 +24,7 @@ export async function apiGet<T>(path: string): Promise<T> {
 }
 
 export async function apiPost<T>(path: string, body?: unknown): Promise<T> {
+  if (isDemoMode()) return demoPost<T>(path, body);
   const res = await fetch(`${apiBase()}${path}`, {
     method: "POST",
     headers: { "content-type": "application/json" },

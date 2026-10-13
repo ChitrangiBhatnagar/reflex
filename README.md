@@ -314,11 +314,15 @@ See [reflex-mcp/README.md](./reflex-mcp/README.md) for the full tool list and co
 
 Vercel fits the **Ops Console only** (`reflex-web`). The API, mesh, databases, and agents need Docker Compose locally or another backend host (Railway, Fly.io, Render, a VM, etc.).
 
+Live demo: https://reflex-web-sand.vercel.app
+
 1. Import https://github.com/ChitrangiBhatnagar/reflex into [Vercel](https://vercel.com/new)
 2. Set **Root Directory** to `reflex-web`
-3. Deploy (no API env needed for Phase 0 static scaffold)
+3. Deploy with no environment variables
 
-A Vercel-only deploy cannot run live Game Day end to end until `reflex-api` and the mesh are reachable and the console is pointed at them (e.g. `NEXT_PUBLIC_API_URL`).
+With no `NEXT_PUBLIC_API_URL`, the console runs in **demo mode** on any non-localhost host: the mesh, chaos scenarios, the nine agents and the approval flow are simulated in the browser (`reflex-web/lib/demo.ts`), so visitors can run a full Game Day without Docker. The header shows a `demo` badge and a banner saying so.
+
+To point the hosted console at a real backend instead, set `NEXT_PUBLIC_API_URL` to the public `https://` URL of `reflex-api` and redeploy. `NEXT_PUBLIC_DEMO_MODE=true` or `false` forces the mode either way.
 
 ```bash
 cd reflex-web
