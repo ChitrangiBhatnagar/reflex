@@ -61,7 +61,7 @@ type LearningRow = {
   avg_time_to_resolve_ms: number | null;
 };
 
-const GRACE_MS = 60_000;
+const TIER2_TIMEOUT_MS = 60_000;
 
 const TOPOLOGY: SystemGraphResponse["topology"] = {
   nodes: [
@@ -499,7 +499,7 @@ function stepGate(inc: IncidentDetail, at?: number): number {
     maxTier === 1
       ? `Max risk tier 1 (${names}). Policy tier1_autonomous: executing without human approval.`
       : maxTier === 2
-        ? `Max risk tier 2 (${names}). Pausing the graph with interrupt(). Auto-approves after a ${GRACE_MS / 1000}s grace period unless a human decides.`
+        ? `Max risk tier 2 (${names}). Pausing the graph with interrupt(). Rejects after ${TIER2_TIMEOUT_MS / 1000}s without an explicit Approve/Reject.`
         : `Max risk tier 3 (${names}). Pausing the graph with interrupt(). Explicit human approval required.`;
   record(
     inc,
@@ -519,7 +519,7 @@ function stepDecision(inc: IncidentDetail, decision: Decision, auto: boolean, at
     .map((a) => a.action_type)
     .join(", ");
   const reasoning = auto
-    ? `Grace period elapsed with no objection. Auto-approved ${names}, resuming graph.`
+    ? `Approval timeout elapsed with no decision. Rejected ${names}; escalating without execution.`
     : decision === "approved"
       ? `Human approved ${names}. Resuming graph.`
       : `Human rejected ${names}. Escalating to on-call instead of acting.`;
@@ -626,14 +626,14 @@ function stepLearn(inc: IncidentDetail, increment: boolean, at?: number) {
 function waitForDecision(inc: IncidentDetail, maxTier: number): Promise<{ decision: Decision; auto: boolean }> {
   return new Promise((resolve) => {
     let timer: ReturnType<typeof setTimeout> | null = null;
-    const deadline = maxTier === 2 ? new Date(Date.now() + GRACE_MS).toISOString() : null;
+    const deadline = maxTier === 2 ? new Date(Date.now() + TIER2_TIMEOUT_MS).toISOString() : null;
     const decide = (decision: Decision, auto = false) => {
       if (timer) clearTimeout(timer);
       pending.delete(inc.id);
       resolve({ decision, auto });
     };
     pending.set(inc.id, { maxTier, deadline, decide });
-    if (maxTier === 2) timer = setTimeout(() => decide("approved", true), GRACE_MS);
+    if (maxTier === 2) timer = setTimeout(() => decide("rejected", true), TIER2_TIMEOUT_MS);
   });
 }
 
@@ -799,11 +799,11 @@ function route(path: string): unknown {
           root_cause_signature: inc.root_cause_signature ?? undefined,
           root_cause_summary: inc.root_cause_summary ?? undefined,
           max_risk_tier: entry.maxTier,
-          grace_deadline: entry.deadline,
-          grace_seconds_remaining: entry.deadline
+          approval_deadline: entry.deadline,
+          approval_seconds_remaining: entry.deadline
             ? Math.max(0, Math.floor((new Date(entry.deadline).getTime() - Date.now()) / 1000))
             : null,
-          tier2_grace_seconds: GRACE_MS / 1000,
+          tier2_approval_timeout_seconds: TIER2_TIMEOUT_MS / 1000,
           actions: chosenActions(inc).map((a) => ({
             id: a.id,
             action_type: a.action_type,

@@ -180,16 +180,16 @@ def _install_mocks(monkeypatch: Any, mesh: MockMesh, store: MemoryStore, trace: 
     monkeypatch.setattr("app.events.publish_event", _publish)
     monkeypatch.setattr(importlib.import_module("app.agents.warden"), "publish_event", _publish)
 
-    async def _grace(*_args: Any, **_kwargs: Any) -> str:
+    async def _deadline(*_args: Any, **_kwargs: Any) -> str:
         return "2099-01-01T00:00:00+00:00"
 
-    async def _grace_get(*_args: Any, **_kwargs: Any) -> None:
+    async def _deadline_get(*_args: Any, **_kwargs: Any) -> None:
         return None
 
     warden_mod = importlib.import_module("app.agents.warden")
-    monkeypatch.setattr(warden_mod, "set_grace_deadline", _grace)
-    monkeypatch.setattr(warden_mod, "get_grace_deadline", _grace_get)
-    monkeypatch.setattr(warden_mod, "schedule_tier2_grace", lambda *_a, **_k: None)
+    monkeypatch.setattr(warden_mod, "set_approval_deadline", _deadline)
+    monkeypatch.setattr(warden_mod, "get_approval_deadline", _deadline_get)
+    monkeypatch.setattr(warden_mod, "schedule_tier2_approval_timeout", lambda *_a, **_k: None)
 
     async def _probe() -> list[dict[str, Any]]:
         started = utc_now()

@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from typing import Any
 from uuid import uuid4
 
+from sqlalchemy.sql.dml import Update
 from sqlalchemy.sql.elements import BindParameter, False_, True_
 
 from app.db.models import Action, ActionEffectiveness, AgentEvent, Approval, Incident
@@ -147,6 +148,21 @@ class FakeSession:
         return None
 
     async def execute(self, statement: Any) -> FakeResult:
+        if isinstance(statement, Update):
+            model = getattr(statement, "entity", None) or Action
+            rows = list(self.store.all_of(model))
+            for criterion in getattr(statement, "_where_criteria", ()):
+                rows = [row for row in rows if _matches(row, criterion)]
+            values: dict[str, Any] = {}
+            for key, bind in getattr(statement, "_values", {}).items():
+                col_name = key.key if hasattr(key, "key") else str(key)
+                val = bind.value if hasattr(bind, "value") else bind
+                values[col_name] = val
+            for row in rows:
+                for name, val in values.items():
+                    setattr(row, name, val)
+            return FakeResult([])
+
         model = statement.column_descriptions[0]["entity"]
         rows = self.store.all_of(model)
         for criterion in getattr(statement, "_where_criteria", ()):

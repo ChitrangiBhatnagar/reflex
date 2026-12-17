@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from app.events import set_incident_status, write_agent_event
-from app.llm_client import chat_json
+from app.llm_client import chat_json_async, strip_llm_meta
 from app.state import ReflexState
 from app.topology import SERVICE_TOPOLOGY
 
@@ -25,7 +25,7 @@ async def correlator(state: ReflexState) -> dict[str, Any]:
             f"affected services={services}."
         ),
     }
-    llm = chat_json(
+    llm_raw = await chat_json_async(
         system="You correlate microservice anomalies into incidents. Return JSON only.",
         user=(
             f"topology={topology}\nsignals={raw[:20]}\n"
@@ -33,6 +33,7 @@ async def correlator(state: ReflexState) -> dict[str, Any]:
         ),
         fallback=fallback,
     )
+    llm, llm_meta = strip_llm_meta(dict(llm_raw))
 
     correlated = raw
     formed = bool(llm.get("incident_formed", True))
@@ -47,7 +48,7 @@ async def correlator(state: ReflexState) -> dict[str, Any]:
         output={"incident_formed": formed, "blast_radius": blast},
         reasoning=reasoning,
         confidence=0.85 if formed else 0.4,
-        evidence={"topology_nodes": [n["id"] for n in topology.get("nodes", [])]},
+        evidence={"topology_nodes": [n["id"] for n in topology.get("nodes", [])], "llm": llm_meta},
     )
 
     updates: dict[str, Any] = {
@@ -57,15 +58,14 @@ async def correlator(state: ReflexState) -> dict[str, Any]:
         "status": "diagnosing" if formed else "failed",
     }
     if incident_id:
+        from uuid import UUID
+
+        from app.db.models import Incident
         from app.db.session import SessionLocal
 
         async with SessionLocal() as session:
             await set_incident_status(session, incident_id, updates["status"])
             if formed:
-                from uuid import UUID
-
-                from app.db.models import Incident
-
                 inc = await session.get(Incident, UUID(str(incident_id)))
                 if inc:
                     inc.affected_services = list(blast)

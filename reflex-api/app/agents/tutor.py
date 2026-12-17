@@ -17,11 +17,39 @@ async def tutor(state: ReflexState) -> dict[str, Any]:
     diagnosis = state.get("diagnosis") or {}
     verification = state.get("verification_result") or {}
     resolved = bool(verification.get("resolved"))
-    signature = diagnosis.get("root_cause_signature") or "unknown"
+    approval = state.get("approval_status")
+    executed = [
+        r
+        for r in (state.get("execution_results") or [])
+        if not r.get("skipped")
+    ]
+
+    skip_reason: str | None = None
+    if approval == "rejected":
+        skip_reason = "approval_rejected"
+    elif not executed:
+        skip_reason = "no_executed_actions"
+
     plan = state.get("chosen_plan") or []
-    action_type = (plan[0].get("action_type") if plan else "restart_service") or "restart_service"
+    action_type = (plan[0].get("action_type") if plan else None) or "restart_service"
+    signature = diagnosis.get("root_cause_signature") or "unknown"
+
+    if skip_reason:
+        payload = {"skipped": True, "reason": skip_reason}
+        await write_agent_event(
+            incident_id=incident_id,
+            agent_name="tutor",
+            step_type="learning_update",
+            input_summary={"resolved": resolved, "skip_reason": skip_reason},
+            output=payload,
+            reasoning=f"Skipped learning update ({skip_reason}).",
+            confidence=1.0,
+            evidence=payload,
+        )
+        return {}
 
     resolve_ms = None
+    payload: dict[str, Any]
     if incident_id:
         async with SessionLocal() as session:
             inc = await session.get(Incident, UUID(str(incident_id)))
@@ -45,7 +73,6 @@ async def tutor(state: ReflexState) -> dict[str, Any]:
                     if row.avg_time_to_resolve_ms is None:
                         row.avg_time_to_resolve_ms = resolve_ms
                     else:
-                        # Running average weighted by successes.
                         n = max(1, row.success_count)
                         row.avg_time_to_resolve_ms = int(
                             ((row.avg_time_to_resolve_ms * (n - 1)) + resolve_ms) / n

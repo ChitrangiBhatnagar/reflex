@@ -26,19 +26,13 @@ pip install -e .
 Generate keys in `.env`:
 
 ```env
-# Single dev key (all scopes)
-REFLEX_API_KEY=dev-secret-change-me
-REFLEX_API_KEY_SCOPES=read,approve,chaos,write,admin
-
-# Or disable auth locally
-REFLEX_AUTH_DISABLED=true
+# Auth on by default — configure at least one key (no shipped default secret)
+REFLEX_AUTH_DISABLED=false
+REFLEX_API_KEYS=console:your-console-secret:read,approve,chaos,write;mcp-ops:your-mcp-secret:read,approve,chaos
 ```
 
-Multi-key format:
-
-```env
-REFLEX_API_KEYS=mcp-read:secret1:read;mcp-ops:secret2:read,approve,chaos
-```
+For local-only bypass: `REFLEX_AUTH_DISABLED=true` on reflex-api (not for shared hosts).
+Legacy single-key form: `REFLEX_API_KEY` + `REFLEX_API_KEY_SCOPES`.
 
 Scopes: `read`, `approve`, `chaos`, `write`, `admin`.
 

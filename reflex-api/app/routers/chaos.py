@@ -71,7 +71,7 @@ async def inject(
     elif body.get("service"):
         affected = [body["service"]]
 
-    async def _run() -> None:
+    async def _delay_and_run() -> None:
         await asyncio.sleep(1.0)
         await start_incident_graph(
             scenario_id=scenario_id,
@@ -79,5 +79,7 @@ async def inject(
             severity="high",
         )
 
-    asyncio.create_task(_run())
+    from app.background import spawn_background
+
+    spawn_background(_delay_and_run(), name="chaos-agent-run")
     return {"ok": True, "chaos": payload, "agent_run": "scheduled"}

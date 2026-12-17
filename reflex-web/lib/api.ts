@@ -1,16 +1,37 @@
 import { demoGet, demoPost, isDemoMode } from "@/lib/demo";
 
-const DEFAULT_API = "http://localhost:8080";
+const DEFAULT_API = "http://127.0.0.1:8080";
+
+function useApiProxy(): boolean {
+  const flag = process.env.NEXT_PUBLIC_REFLEX_API_PROXY;
+  if (flag === "1" || flag === "true") return true;
+  if (flag === "0" || flag === "false") return false;
+  return !process.env.NEXT_PUBLIC_API_URL;
+}
 
 export function apiBase(): string {
-  if (typeof window !== "undefined") {
-    return process.env.NEXT_PUBLIC_API_URL || DEFAULT_API;
+  if (isDemoMode()) return DEFAULT_API;
+  if (useApiProxy()) {
+    return "/api/reflex";
   }
   return process.env.NEXT_PUBLIC_API_URL || DEFAULT_API;
 }
 
 export function wsUrl(): string {
-  const base = apiBase().replace(/^http/, "ws");
+  if (isDemoMode()) {
+    return "ws://127.0.0.1/ws/events";
+  }
+  const explicit = process.env.NEXT_PUBLIC_WS_URL;
+  if (explicit) {
+    return explicit.replace(/\/$/, "").endsWith("/ws/events")
+      ? explicit
+      : `${explicit.replace(/\/$/, "")}/ws/events`;
+  }
+  if (useApiProxy()) {
+    const wsBase = process.env.NEXT_PUBLIC_WS_URL || "ws://127.0.0.1:8080";
+    return `${wsBase.replace(/\/$/, "")}/ws/events`;
+  }
+  const base = (process.env.NEXT_PUBLIC_API_URL || DEFAULT_API).replace(/^http/, "ws");
   return `${base.replace(/\/$/, "")}/ws/events`;
 }
 

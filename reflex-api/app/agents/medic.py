@@ -129,20 +129,32 @@ async def medic(state: ReflexState) -> dict[str, Any]:
         else:
             result = {"action": action_type, "ok": False, "error": "unknown action"}
         result["target_service"] = target
+        if step.get("action_id"):
+            result["action_id"] = step["action_id"]
         results.append(result)
 
     if incident_id:
         async with SessionLocal() as session:
             await set_incident_status(session, incident_id, "verifying")
-            rows = (
-                await session.execute(
-                    select(Action).where(
-                        Action.incident_id == UUID(str(incident_id)),
-                        Action.is_chosen.is_(True),
-                    )
-                )
-            ).scalars().all()
-            for action, result in zip(rows, results):
+            for step, result in zip(plan, results, strict=False):
+                action_id = step.get("action_id")
+                action: Action | None = None
+                if action_id:
+                    action = await session.get(Action, UUID(str(action_id)))
+                if action is None:
+                    rows = (
+                        await session.execute(
+                            select(Action).where(
+                                Action.incident_id == UUID(str(incident_id)),
+                                Action.is_chosen.is_(True),
+                                Action.action_type == step.get("action_type"),
+                                Action.target_service == step.get("target_service"),
+                            )
+                        )
+                    ).scalars().all()
+                    action = rows[0] if rows else None
+                if not action:
+                    continue
                 action.status = "succeeded" if result.get("ok") else "failed"
                 action.executed_at = datetime.now(timezone.utc)
                 action.outcome = "resolved" if result.get("ok") else "no_effect"

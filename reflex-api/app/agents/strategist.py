@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 from typing import Any
+from uuid import UUID, uuid4
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.agents.helpers import action_library, pick_plan_for_signature
 from app.db.models import Action, ActionEffectiveness
 from app.db.session import SessionLocal
 from app.events import set_incident_status, write_agent_event
-from app.llm_client import chat_json
+from app.llm_client import chat_json_async, strip_llm_meta
+from app.plan_validation import normalize_plan_steps
 from app.state import ReflexState
 
 
@@ -21,8 +23,6 @@ async def strategist(state: ReflexState) -> dict[str, Any]:
     signature = diagnosis.get("root_cause_signature") or "unknown"
     affected = []
     if incident_id:
-        from uuid import UUID
-
         from app.db.models import Incident
 
         async with SessionLocal() as session:
@@ -48,8 +48,7 @@ async def strategist(state: ReflexState) -> dict[str, Any]:
         }
 
     candidates, chosen = pick_plan_for_signature(signature, affected, effectiveness, excluded)
-    # Allow LLM to reorder but keep effectiveness-aware fallback.
-    llm = chat_json(
+    llm_raw = await chat_json_async(
         system="Pick an SRE remediation plan. Return JSON candidates + chosen_plan.",
         user=(
             f"diagnosis={diagnosis}\nlibrary={action_library()}\n"
@@ -58,61 +57,84 @@ async def strategist(state: ReflexState) -> dict[str, Any]:
         ),
         fallback={"candidates": candidates, "chosen_plan": chosen},
     )
-    candidate_actions = llm.get("candidates") or candidates
-    chosen_plan = llm.get("chosen_plan") or chosen
+    llm_body, llm_meta = strip_llm_meta(dict(llm_raw))
+    candidate_actions = normalize_plan_steps(
+        llm_body.get("candidates"),
+        affected=affected,
+        fallback=candidates,
+    )
+    chosen_plan = normalize_plan_steps(
+        llm_body.get("chosen_plan"),
+        affected=affected,
+        fallback=chosen,
+    )
     if not chosen_plan and candidate_actions:
         chosen_plan = candidate_actions[:1]
 
-    # Persist proposed/chosen actions
+    chosen_with_ids: list[dict[str, Any]] = []
     if incident_id:
-        from uuid import UUID
-
         async with SessionLocal() as session:
             await set_incident_status(session, incident_id, "planning")
+            await session.execute(
+                update(Action)
+                .where(
+                    Action.incident_id == UUID(str(incident_id)),
+                    Action.is_chosen.is_(True),
+                )
+                .values(is_chosen=False)
+            )
             for c in candidate_actions:
                 session.add(
                     Action(
                         incident_id=UUID(str(incident_id)),
-                        action_type=c.get("action_type", "restart_service"),
-                        target_service=c.get("target_service", affected[0] if affected else "gateway"),
+                        action_type=c["action_type"],
+                        target_service=c["target_service"],
                         params=c.get("params") or {},
-                        risk_tier=int(c.get("risk_tier") or 1),
+                        risk_tier=int(c["risk_tier"]),
                         predicted_effectiveness=float(c.get("predicted_effectiveness") or 0.5),
                         status="proposed",
                         is_chosen=False,
                     )
                 )
             for c in chosen_plan:
+                action_id = uuid4()
                 session.add(
                     Action(
+                        id=action_id,
                         incident_id=UUID(str(incident_id)),
-                        action_type=c.get("action_type", "restart_service"),
-                        target_service=c.get("target_service", affected[0] if affected else "gateway"),
+                        action_type=c["action_type"],
+                        target_service=c["target_service"],
                         params=c.get("params") or {},
-                        risk_tier=int(c.get("risk_tier") or 1),
+                        risk_tier=int(c["risk_tier"]),
                         predicted_effectiveness=float(c.get("predicted_effectiveness") or 0.5),
                         status="proposed",
                         is_chosen=True,
                     )
                 )
+                chosen_with_ids.append({**c, "action_id": str(action_id)})
             await session.commit()
+    else:
+        chosen_with_ids = [{**c, "action_id": str(uuid4())} for c in chosen_plan]
 
     await write_agent_event(
         incident_id=incident_id,
         agent_name="strategist",
         step_type="plan",
         input_summary={"signature": signature, "excluded": excluded},
-        output={"candidates": candidate_actions, "chosen_plan": chosen_plan},
+        output={"candidates": candidate_actions, "chosen_plan": chosen_with_ids},
         reasoning=(
             "Scored remediation candidates using action_effectiveness "
             f"for signature={signature}; chose "
-            f"{[c.get('action_type') for c in chosen_plan]}."
+            f"{[c.get('action_type') for c in chosen_with_ids]}."
         ),
         confidence=0.8,
-        evidence={"effectiveness_keys": [f"{a}|{b}" for a, b in list(effectiveness.keys())[:5]]},
+        evidence={
+            "effectiveness_keys": [f"{a}|{b}" for a, b in list(effectiveness.keys())[:5]],
+            "llm": llm_meta,
+        },
     )
     return {
         "candidate_actions": candidate_actions,
-        "chosen_plan": chosen_plan,
+        "chosen_plan": chosen_with_ids or chosen_plan,
         "status": "planning",
     }

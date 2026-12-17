@@ -15,8 +15,9 @@ from app.auth import AuthContext, require_scope, SCOPE_APPROVE, SCOPE_READ
 from app.audit import audit_event
 from app.db.models import Action, Incident
 from app.db.session import get_session
-from app.grace import cancel_grace, clear_grace_deadline, grace_meta_for_incident, tier2_grace_seconds
+from app.grace import cancel_approval_timeout, clear_approval_deadline, approval_deadline_meta
 from app.runner import resume_incident_graph
+from app.plan_validation import policy_max_tier
 
 router = APIRouter(prefix="/api/approvals", tags=["approvals"])
 
@@ -40,8 +41,16 @@ async def pending_approvals(
     items = []
     for inc in incidents:
         chosen = [a for a in inc.actions if a.is_chosen]
-        max_tier = max((a.risk_tier for a in chosen), default=1)
-        grace = await grace_meta_for_incident(str(inc.id))
+        plan_steps = [
+            {
+                "action_type": a.action_type,
+                "target_service": a.target_service,
+                "risk_tier": int(a.risk_tier),
+            }
+            for a in chosen
+        ]
+        max_tier = policy_max_tier(plan_steps) if plan_steps else 1
+        deadline = await approval_deadline_meta(str(inc.id))
         items.append(
             {
                 "incident_id": str(inc.id),
@@ -50,9 +59,13 @@ async def pending_approvals(
                 "root_cause_signature": inc.root_cause_signature,
                 "root_cause_summary": inc.root_cause_summary,
                 "max_risk_tier": max_tier,
-                "grace_deadline": grace.get("grace_deadline") if grace else None,
-                "grace_seconds_remaining": grace.get("grace_seconds_remaining") if grace else None,
-                "tier2_grace_seconds": tier2_grace_seconds() if max_tier == 2 else None,
+                "approval_deadline": deadline.get("approval_deadline") if deadline else None,
+                "approval_seconds_remaining": deadline.get("approval_seconds_remaining")
+                if deadline
+                else None,
+                "tier2_approval_timeout_seconds": deadline.get("tier2_approval_timeout_seconds")
+                if deadline
+                else None,
                 "actions": [
                     {
                         "id": str(a.id),
@@ -84,8 +97,22 @@ async def decide(
     if not incident:
         raise HTTPException(status_code=404, detail="incident not found")
 
-    cancel_grace(str(incident.id))
-    await clear_grace_deadline(str(incident.id))
+    if incident.status != "awaiting_approval":
+        raise HTTPException(
+            status_code=409,
+            detail=f"incident status is {incident.status!r}, not awaiting_approval",
+        )
+    if not action.is_chosen:
+        raise HTTPException(status_code=409, detail="action is not part of the pending chosen plan")
+
+    if action.status not in ("proposed",):
+        raise HTTPException(
+            status_code=409,
+            detail=f"action status is {action.status!r}; cannot decide again",
+        )
+
+    cancel_approval_timeout(str(incident.id))
+    await clear_approval_deadline(str(incident.id))
 
     audit_event(
         actor=auth.key_id,

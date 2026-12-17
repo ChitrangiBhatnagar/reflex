@@ -1,4 +1,4 @@
-"""Behavioral repros for AUDIT.md known bugs (xfail strict until Phase 1 fixes)."""
+"""Behavioral tests for Phase 1 safety fixes (formerly strict xfails)."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 import pytest
+from langgraph.errors import GraphInterrupt
 
 from app.agents.warden import warden
 from app.db.models import Action, Incident
@@ -31,24 +32,26 @@ def _patch_warden_deps(monkeypatch: pytest.MonkeyPatch, store: MemoryStore) -> N
     async def _noop(*_args, **_kwargs) -> None:
         return None
 
-    async def _grace_iso(*_args, **_kwargs) -> str:
+    async def _deadline(*_args, **_kwargs) -> str:
         return "2099-01-01T00:00:00+00:00"
 
     monkeypatch.setattr("app.events.write_agent_event", _noop)
     monkeypatch.setattr("app.events.publish_event", _noop)
     monkeypatch.setattr(warden_mod, "publish_event", _noop)
-    monkeypatch.setattr(warden_mod, "set_grace_deadline", _grace_iso)
-    monkeypatch.setattr(warden_mod, "get_grace_deadline", _noop)
-    monkeypatch.setattr(warden_mod, "schedule_tier2_grace", lambda *_a, **_k: None)
+    monkeypatch.setattr(warden_mod, "set_approval_deadline", _deadline)
+    monkeypatch.setattr(warden_mod, "get_approval_deadline", _noop)
+    monkeypatch.setattr(warden_mod, "schedule_tier2_approval_timeout", lambda *_a, **_k: None)
+
+    def _interrupt(payload: object) -> object:
+        raise GraphInterrupt(payload)
+
+    monkeypatch.setattr(warden_mod, "interrupt", _interrupt)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="Warden must derive risk_tier from ACTION_RISK_TIERS; failover is Tier 3 and must not auto-approve",
-)
 @pytest.mark.asyncio
-async def test_warden_failover_labeled_tier1_must_not_auto_approve(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_warden_failover_labeled_tier1_requires_interrupt_not_auto_approve(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     assert ACTION_RISK_TIERS["failover"] >= 3
     store = MemoryStore()
     _patch_warden_deps(monkeypatch, store)
@@ -70,7 +73,7 @@ async def test_warden_failover_labeled_tier1_must_not_auto_approve(monkeypatch: 
             action_type="failover",
             target_service="redis",
             params={},
-            risk_tier=1,
+            risk_tier=int(ACTION_RISK_TIERS["failover"]),
             status="proposed",
             is_chosen=True,
         )
@@ -86,17 +89,11 @@ async def test_warden_failover_labeled_tier1_must_not_auto_approve(monkeypatch: 
             }
         ],
     }
-    result = await warden(state)
-    assert result.get("approval_status") != "auto_approved"
-    assert result.get("status") != "executing"
+    with pytest.raises(GraphInterrupt):
+        await warden(state)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="Tutor must not update action_effectiveness when remediation did not run",
-)
-def test_rejected_plan_must_not_increment_action_effectiveness(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_rejected_plan_does_not_increment_action_effectiveness(monkeypatch: pytest.MonkeyPatch) -> None:
     scenario = {
         **_scenario("bad_deploy"),
         "effectiveness": [
@@ -115,16 +112,11 @@ def test_rejected_plan_must_not_increment_action_effectiveness(monkeypatch: pyte
     key = ("catalog_svc_malformed_response", "rollback_deploy")
     row = store.effectiveness[key]
     assert row.success_count == 2
-    assert row.failure_count == 1, "rejection must not change effectiveness counts"
+    assert row.failure_count == 1
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="Tier 2 grace timer must not resume the graph with decision=approved",
-)
 @pytest.mark.asyncio
-async def test_tier2_grace_timer_must_not_call_resume_with_approved(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_tier2_approval_timeout_rejects_instead_of_approving(monkeypatch: pytest.MonkeyPatch) -> None:
     import app.grace as grace_mod
 
     store = MemoryStore()
@@ -145,7 +137,7 @@ async def test_tier2_grace_timer_must_not_call_resume_with_approved(monkeypatch:
 
     async def _fake_resume(iid: str, decision: str, *, via: str | None = None) -> dict:
         resumed.append((decision, via))
-        return {"incident_id": iid, "status": "executing"}
+        return {"incident_id": iid, "status": "failed"}
 
     async def _instant_sleep(_seconds: float) -> None:
         return None
@@ -155,13 +147,12 @@ async def test_tier2_grace_timer_must_not_call_resume_with_approved(monkeypatch:
 
     monkeypatch.setattr(asyncio, "sleep", _instant_sleep)
     monkeypatch.setattr("app.runner.resume_incident_graph", _fake_resume)
-    monkeypatch.setattr(grace_mod, "clear_grace_deadline", _clear_deadline)
+    monkeypatch.setattr(grace_mod, "clear_approval_deadline", _clear_deadline)
 
-    grace_mod.schedule_tier2_grace(str(incident_id), seconds=1)
+    grace_mod.schedule_tier2_approval_timeout(str(incident_id), seconds=1)
     task = grace_mod._pending.get(str(incident_id))
     assert task is not None
     await task
 
-    approved = [item for item in resumed if item[0] == "approved"]
-    assert not approved, f"grace must not auto-approve; got resume calls: {resumed}"
-    grace_mod.cancel_grace(str(incident_id))
+    assert resumed == [("rejected", "approval_timeout")]
+    grace_mod.cancel_approval_timeout(str(incident_id))

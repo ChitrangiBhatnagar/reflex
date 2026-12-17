@@ -157,7 +157,7 @@ This is the intended journey from a quiet system to a closed loop.
 ### Risk-tier governance (how to trust the "auto" part)
 
 - **Tier 1** — low blast radius (e.g. kill a stuck query within bounds). Runs without waiting.
-- **Tier 2** — reversible but consequential (e.g. rollback a deploy). Needs human Approve/Reject (grace period may apply).
+- **Tier 2** — reversible but consequential (e.g. rollback a deploy). Needs explicit Approve/Reject; if no decision before the timeout, the plan is **rejected** (never auto-approved).
 - **Tier 3** — high impact. Must wait for an explicit human decision.
 
 Warden is policy code, not an LLM. Approval uses LangGraph `interrupt()` plus a checkpointer so the graph actually pauses and resumes; it is not a fake modal over a still-running script.
@@ -295,9 +295,9 @@ Reflex exposes a [Model Context Protocol](https://modelcontextprotocol.io) serve
 1. Start the stack: `docker compose up --build`
 2. Install the MCP package: `cd reflex-mcp && pip install -e .`
 3. Copy or merge [`.cursor/mcp.json`](./.cursor/mcp.json) into your project or user MCP settings
-4. Set `REFLEX_API_KEY` to match `.env` (default `dev-secret-change-me` when auth is enabled)
+4. Set `REFLEX_API_KEY` in MCP env to a secret from `REFLEX_API_KEYS` in `.env` (auth is **on** by default).
 
-With `REFLEX_AUTH_DISABLED=true` (default for local demo), the API accepts unauthenticated calls; the MCP server still sends the key when configured.
+The Ops Console uses a Next.js server proxy (`REFLEX_API_KEY` on `reflex-web`, not in the browser). MCP sends the same header directly to `reflex-api`. For local-only bypass, set `REFLEX_AUTH_DISABLED=true` on the API (not recommended for shared hosts).
 
 | MCP tool | API scope | Notes |
 |----------|-----------|-------|

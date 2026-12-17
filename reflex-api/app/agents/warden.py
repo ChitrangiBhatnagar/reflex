@@ -11,8 +11,15 @@ from sqlalchemy import select
 from app.db.models import Action, Approval, Incident
 from app.db.session import SessionLocal
 from app.events import publish_event, set_incident_status, write_agent_event
-from app.grace import get_grace_deadline, schedule_tier2_grace, set_grace_deadline, tier2_grace_seconds
+from app.grace import (
+    get_approval_deadline,
+    schedule_tier2_approval_timeout,
+    set_approval_deadline,
+    tier2_approval_timeout_seconds,
+)
+from app.plan_validation import policy_max_tier
 from app.state import ReflexState
+from app.topology import ACTION_RISK_TIERS
 
 
 async def warden(state: ReflexState) -> dict[str, Any]:
@@ -23,12 +30,13 @@ async def warden(state: ReflexState) -> dict[str, Any]:
     """
     incident_id = state.get("incident_id")
     plan = list(state.get("chosen_plan") or [])
-    tiers = [int(a.get("risk_tier") or 1) for a in plan]
-    max_tier = max(tiers) if tiers else 1
+    max_tier = policy_max_tier(plan)
+    policy_tiers = [int(ACTION_RISK_TIERS.get(s["action_type"], 1)) for s in plan]
     needs_approval = max_tier >= 2
 
-    action_ids: list[str] = []
-    if incident_id:
+    plan_action_ids = [str(s["action_id"]) for s in plan if s.get("action_id")]
+    action_ids: list[str] = list(plan_action_ids)
+    if incident_id and not action_ids:
         async with SessionLocal() as session:
             rows = (
                 await session.execute(
@@ -41,8 +49,8 @@ async def warden(state: ReflexState) -> dict[str, Any]:
             action_ids = [str(r.id) for r in rows]
 
     if needs_approval:
-        grace_seconds = tier2_grace_seconds()
-        grace_deadline: str | None = None
+        timeout_seconds = tier2_approval_timeout_seconds()
+        approval_deadline: str | None = None
         already_waiting = False
         if incident_id:
             async with SessionLocal() as session:
@@ -51,26 +59,26 @@ async def warden(state: ReflexState) -> dict[str, Any]:
                 if not already_waiting:
                     await set_incident_status(session, incident_id, "awaiting_approval")
 
-        if max_tier == 2 and incident_id and not already_waiting:
-            grace_deadline = await set_grace_deadline(str(incident_id), grace_seconds)
-            schedule_tier2_grace(str(incident_id), grace_seconds)
-        elif max_tier == 2 and incident_id:
-            grace_deadline = await get_grace_deadline(str(incident_id))
+        if incident_id and not already_waiting:
+            approval_deadline = await set_approval_deadline(str(incident_id), timeout_seconds)
+            schedule_tier2_approval_timeout(str(incident_id), timeout_seconds)
+        elif incident_id:
+            approval_deadline = await get_approval_deadline(str(incident_id))
 
         payload = {
             "incident_id": incident_id,
             "plan": plan,
             "action_ids": action_ids,
             "reasoning": (
-                "Plan includes Tier 2 actions; pausing for human approval "
-                f"(auto-approves in {grace_seconds}s if no decision)."
+                "Plan includes Tier 2 actions; explicit human approval required "
+                f"(rejects automatically after {timeout_seconds}s if no decision)."
                 if max_tier == 2
                 else "Plan includes Tier 3 actions; explicit human approval required."
             ),
-            "evidence": {"max_risk_tier": max_tier, "tiers": tiers},
+            "evidence": {"max_risk_tier": max_tier, "policy_tiers": policy_tiers},
             "max_risk_tier": max_tier,
-            "grace_deadline": grace_deadline,
-            "grace_seconds": grace_seconds if max_tier == 2 else None,
+            "approval_deadline": approval_deadline,
+            "approval_timeout_seconds": timeout_seconds if max_tier >= 2 else None,
         }
         if incident_id and not already_waiting:
             await publish_event("approval_pending", payload)
@@ -85,12 +93,8 @@ async def warden(state: ReflexState) -> dict[str, Any]:
             decision = decision_payload
 
         approval_status = "approved" if decision == "approved" else "rejected"
-        if approval_status == "approved" and via == "grace_period":
-            approval_decision = "auto_approved_grace_period"
-            decided_by = "warden_grace_timer"
-        else:
-            approval_decision = approval_status
-            decided_by = "human"
+        approval_decision = approval_status
+        decided_by = "human" if via != "approval_timeout" else "approval_timeout"
 
         if incident_id:
             async with SessionLocal() as session:
@@ -122,11 +126,7 @@ async def warden(state: ReflexState) -> dict[str, Any]:
                 "via": via,
                 "approval_decision": approval_decision,
             },
-            reasoning=(
-                f"Grace-period auto-approved Tier-2 plan after {grace_seconds}s."
-                if via == "grace_period"
-                else f"Human decision received: {approval_status}."
-            ),
+            reasoning=f"Approval decision: {approval_status}" + (f" (via {via})" if via else "."),
             confidence=1.0,
             evidence=payload,
         )
@@ -159,8 +159,8 @@ async def warden(state: ReflexState) -> dict[str, Any]:
         step_type="approval_request",
         input_summary={"plan": plan},
         output={"approval_status": "auto_approved"},
-        reasoning="All chosen actions are Tier 1; auto-approving under policy.",
+        reasoning="All chosen actions are Tier 1 under policy; auto-approving.",
         confidence=1.0,
-        evidence={"policy": "tier1_autonomous"},
+        evidence={"policy": "tier1_autonomous", "max_risk_tier": max_tier},
     )
     return {"approval_status": "auto_approved", "status": "executing"}
