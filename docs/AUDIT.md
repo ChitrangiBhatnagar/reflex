@@ -98,7 +98,7 @@
 | REST endpoints listed in README / PLANNING | ✅ | Routers under `reflex-api/app/routers/`. |
 | WebSocket `/ws/events` live timeline | ⚠️ | Implemented in `ws.py` — 🔬 needs running stack. |
 | Approval resume via `POST /api/approvals/{id}/decide` | ✅ | `approvals.py` → `resume_incident_graph`. |
-| API token for mutating endpoints | ⚠️ | `auth.py` scopes + `X-Reflex-Api-Key`; **default `REFLEX_AUTH_DISABLED=true`** in `.env.example` (open local demo). |
+| API token for mutating endpoints | ⚠️ | `auth.py` scopes + `X-Reflex-Api-Key`; **Docker/`.env.example` ships with `REFLEX_AUTH_DISABLED=true` and a default dev key** — tighten in **Phase 1** (bind ports, CORS, require keys on mutate/chaos, MCP alignment). |
 | Chaos blocked when `REFLEX_ENV=production` | ✅ | `routers/chaos.py`. |
 | CORS restricted / ports on 127.0.0.1 | ❌ | Compose binds `0.0.0.0` (e.g. `8080:8080`); CORS not tightened — Phase 1. |
 | MCP server tools | ⚠️ | `reflex-mcp/` present — not exercised in Phase 0. |
@@ -133,32 +133,23 @@
 
 | Claim | Status | Evidence |
 |-------|--------|----------|
-| Scenarios double as integration harness | ⚠️ | `reflex-api/evals/` with JSON fixtures + `test_eval_suite` (marked `eval_suite`). **Run:** `pytest -m eval_suite`. **Last run:** failed remediation stage on 3/10 scenarios (`payments_latency_spike`, `cascading_failure`, `misleading_log` — wrong action target vs `expected_fix`); 7/10 scenarios pass all stages. Needs mocked mesh + offline LLM only (no Docker). |
+| Scenarios double as integration harness | ⚠️ | **`test_eval_suite` runs the real LangGraph against a simulated world only** (`evals/world.MockMesh` + in-memory DB + offline LLM). Passes do **not** prove the live Docker mesh works. **Run:** `pytest -m eval_suite`. Remediation stage fails on 3/10 fixtures when the heuristic strategist picks the wrong target. |
 | `make eval` multi-run report | ❌ | No `Makefile`; Phase 4. |
 | Pytest graph tests (mocked LLM/external) | ✅ | Phase 0: `tests/test_graph_*.py` + existing eval unit tests; CI runs `-m "not eval_suite"`. |
 | GitHub Actions CI | ✅ | `.github/workflows/ci.yml` — ruff on tests, pytest, `reflex-web` build. |
 
 ---
 
-## Finding → reproduction
+## Finding → reproduction (behavioral tests only)
 
 | Finding | Reproduction |
 |---------|--------------|
-| Warden trusts LLM `risk_tier` | `tests/test_audit_regressions.py::test_warden_derives_risk_from_policy_table_not_plan_tiers` (xfail) |
-| Tutor learns on rejected plan | `tests/test_audit_regressions.py::test_rejected_plan_must_not_increment_action_effectiveness` (xfail) |
-| Tier 2 grace auto-approves | `tests/test_audit_regressions.py::test_tier2_grace_must_not_auto_approve` (xfail); `test_grace_scheduler_currently_auto_approves_on_timeout` (pass, documents today) |
-| Sentinel reads chaos status | `test_sentinel_probe_reads_chaos_status_endpoint` |
-| Pathologist cites chaos fault | `test_pathologist_heuristic_cites_chaos_fault_type` |
-| Chaos router starts graph + maps services | `test_chaos_inject_maps_scenario_id_to_affected_services` |
-| `time_to_detect_ms` always 0 | `test_time_to_detect_left_at_zero_on_run_start` |
-| Sentinel not using Prometheus | `test_sentinel_probe_does_not_query_prometheus` |
-| Ports not bound to localhost | `test_compose_publishes_api_on_all_interfaces` |
-| Simulated failover `ok: True` | `test_medic_failover_is_simulated_success` |
-| Sentinel demo continuity outliers | `test_sentinel_keeps_top_outliers_for_demo_continuity` |
-| LLM errors not logged | `test_llm_client_swallows_exceptions_without_logging` |
-| Strategist stores LLM tiers | `test_strategist_persists_llm_risk_tier_on_actions` |
-| LangGraph routing / retries | `tests/test_graph_routes.py`, `tests/test_graph_flows.py` |
-| Full fixture suite | `pytest -m eval_suite` (see Evaluation below) |
+| Warden trusts LLM/plan `risk_tier` | `test_audit_regressions.py::test_warden_failover_labeled_tier1_must_not_auto_approve` (xfail strict) |
+| Tutor learns on rejected plan | `test_audit_regressions.py::test_rejected_plan_must_not_increment_action_effectiveness` (xfail strict) |
+| Tier 2 grace auto-approves | `test_audit_regressions.py::test_tier2_grace_timer_must_not_call_resume_with_approved` (xfail strict) |
+| LangGraph routing / retries / approvals | `tests/test_graph_routes.py`, `tests/test_graph_flows.py` |
+| Simulated eval harness (not live mesh) | `pytest -m eval_suite` — see Evaluation & testing |
+| Other audit rows (chaos probe, Prometheus, ports, auth default, …) | Code review / Phase 1+; no string-grep pytest |
 
 ---
 
@@ -168,14 +159,18 @@ These are **confirmed in code** and scheduled for later phases; listed so README
 
 1. Agents read chaos state (`probe_mesh_signals`, Pathologist `chaos_fault` evidence).  
 2. Chaos inject path bypasses detection (`chaos.py` scenario → `affected_services` mapping).  
-3. Strategist/Warden trust LLM `risk_tier` / plan shape.  
-4. Medic `failover` / some chaos remediations simulated.  
-5. `MAX_RETRIES=2` semantics vs retry loop (`auditor.py` / `graph.py`).  
-6. Approval endpoint idempotency / stale 409 — not implemented.  
-7. `llm_client` silent fallback without provenance on events.  
-8. Sync LLM/Qdrant inside async nodes.  
-9. `asyncio.create_task` for graph runs without task tracking (`chaos.py`, `grace.py`).  
-10. Deterministic embeddings for memory similarity.
+3. Strategist/Warden trust LLM `risk_tier` / plan shape — **xfail** `test_warden_failover_labeled_tier1_must_not_auto_approve`.  
+4. **API auth disabled by default** in Compose/`.env.example`; default dev key — **Phase 1**.  
+5. Tier 2 grace timer auto-approves — **xfail** `test_tier2_grace_timer_must_not_call_resume_with_approved` (remove auto-approve in Phase 1).  
+6. Tutor updates learning after rejection — **xfail** `test_rejected_plan_must_not_increment_action_effectiveness`.  
+7. Strategist persists LLM `risk_tier` on Action rows without policy validation.  
+8. Medic `failover` / some chaos remediations simulated.  
+9. `MAX_RETRIES=2` semantics vs retry loop (`auditor.py` / `graph.py`).  
+10. Approval endpoint idempotency / stale 409 — not implemented.  
+11. `llm_client` silent fallback without provenance on events.  
+12. Sync LLM/Qdrant inside async nodes.  
+13. `asyncio.create_task` for graph runs without task tracking (`chaos.py`, `grace.py`).  
+14. Deterministic embeddings for memory similarity.
 
 ---
 
