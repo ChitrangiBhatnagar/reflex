@@ -44,6 +44,7 @@ def _patch_warden_deps(monkeypatch: pytest.MonkeyPatch, store: MemoryStore) -> N
 
 @pytest.mark.xfail(
     strict=True,
+    raises=AssertionError,
     reason="Warden must derive risk_tier from ACTION_RISK_TIERS; failover is Tier 3 and must not auto-approve",
 )
 @pytest.mark.asyncio
@@ -64,6 +65,7 @@ async def test_warden_failover_labeled_tier1_must_not_auto_approve(monkeypatch: 
     )
     store.absorb(
         Action(
+            id=uuid4(),
             incident_id=incident_id,
             action_type="failover",
             target_service="redis",
@@ -89,19 +91,36 @@ async def test_warden_failover_labeled_tier1_must_not_auto_approve(monkeypatch: 
     assert result.get("status") != "executing"
 
 
-@pytest.mark.xfail(strict=True, reason="Tutor must not update action_effectiveness when remediation did not run")
+@pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason="Tutor must not update action_effectiveness when remediation did not run",
+)
 def test_rejected_plan_must_not_increment_action_effectiveness(monkeypatch: pytest.MonkeyPatch) -> None:
-    run = run_scenario(_scenario("bad_deploy"), monkeypatch, resume_decision="rejected")
+    scenario = {
+        **_scenario("bad_deploy"),
+        "effectiveness": [
+            {
+                "root_cause_signature": "catalog_svc_malformed_response",
+                "action_type": "rollback_deploy",
+                "success_count": 2,
+                "failure_count": 1,
+            }
+        ],
+    }
+    run = run_scenario(scenario, monkeypatch, resume_decision="rejected")
     assert run["uncaught"] is None
     assert run["final_state"].get("approval_status") == "rejected"
-    tutor_steps = [e for e in run["trace"]["events"] if e.get("node") == "tutor" and e.get("output")]
-    assert tutor_steps, "graph reaches tutor today even after rejection"
-    out = tutor_steps[-1]["output"]
-    assert out.get("skipped") is True, "tutor must skip learning when medic never executed"
+    store: MemoryStore = run["memory_store"]
+    key = ("catalog_svc_malformed_response", "rollback_deploy")
+    row = store.effectiveness[key]
+    assert row.success_count == 2
+    assert row.failure_count == 1, "rejection must not change effectiveness counts"
 
 
 @pytest.mark.xfail(
     strict=True,
+    raises=AssertionError,
     reason="Tier 2 grace timer must not resume the graph with decision=approved",
 )
 @pytest.mark.asyncio

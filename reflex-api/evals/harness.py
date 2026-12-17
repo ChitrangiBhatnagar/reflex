@@ -142,6 +142,7 @@ async def _run_scenario(
         "final_state": _plain_state(final_state),
         "interrupted": interrupted,
         "uncaught": uncaught,
+        "memory_store": store,
     }
 
 
