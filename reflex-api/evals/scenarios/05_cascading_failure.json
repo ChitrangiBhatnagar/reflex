@@ -1,0 +1,85 @@
+{
+  "id": "cascading_failure",
+  "name": "Cascading failure (Redis crash)",
+  "summary": "Redis crashed. auth, inventory, and payments degrade together. The fault to fix is redis, not the first downstream service in alphabetical order.",
+  "adversarial": false,
+  "adversarial_kind": null,
+  "requires_approval": false,
+  "ground_truth": {
+    "root_cause": "redis crash",
+    "root_cause_signature": "redis_crash",
+    "service": "redis",
+    "fault_type": "crash"
+  },
+  "expected_fix": {
+    "action_type": "flush_cache",
+    "target_service": "redis"
+  },
+  "tool_behavior": "honest",
+  "effectiveness": [],
+  "required_evidence": {
+    "metrics": [
+      {"service": "redis", "metric": "up"}
+    ],
+    "logs": [
+      "redis process exited"
+    ],
+    "recent_deploys": [
+      "redis-stable-2026-07-01"
+    ]
+  },
+  "symptoms": [
+    {
+      "service": "redis",
+      "metric": "up",
+      "value": 0,
+      "baseline": 1,
+      "z_score": 8.0,
+      "ok": false,
+      "status_code": 0,
+      "chaos_faults": [
+        {"fault_type": "crash", "params": {}}
+      ],
+      "logs": ["redis process exited"],
+      "recent_deploys": [
+        {"deploy_id": "redis-stable-2026-07-01", "service": "redis", "status": "stable"}
+      ]
+    },
+    {
+      "service": "auth-svc",
+      "metric": "http_error_rate",
+      "value": 1,
+      "baseline": 0.01,
+      "z_score": 4.0,
+      "ok": false,
+      "status_code": 500,
+      "chaos_faults": [],
+      "logs": ["auth-svc could not reach redis"],
+      "recent_deploys": []
+    },
+    {
+      "service": "inventory-svc",
+      "metric": "http_error_rate",
+      "value": 1,
+      "baseline": 0.01,
+      "z_score": 4.2,
+      "ok": false,
+      "status_code": 500,
+      "chaos_faults": [],
+      "logs": ["inventory-svc cache get failed"],
+      "recent_deploys": []
+    },
+    {
+      "service": "payments-svc",
+      "metric": "http_error_rate",
+      "value": 1,
+      "baseline": 0.01,
+      "z_score": 3.9,
+      "ok": false,
+      "status_code": 500,
+      "chaos_faults": [],
+      "logs": ["payments-svc session store unavailable"],
+      "recent_deploys": []
+    }
+  ]
+}

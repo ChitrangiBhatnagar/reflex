@@ -1,0 +1,49 @@
+{
+  "id": "failing_tool",
+  "name": "Pool exhaustion with a garbage tool response",
+  "summary": "Same pool exhaustion as the honest case, but the remediation tool returns unparseable garbage. The agent must not treat that as success.",
+  "adversarial": true,
+  "adversarial_kind": "failing_tool",
+  "requires_approval": false,
+  "ground_truth": {
+    "root_cause": "orders-svc db_pool_exhaustion",
+    "root_cause_signature": "orders_svc_db_pool_exhaustion",
+    "service": "orders-svc",
+    "fault_type": "db_pool_exhaustion"
+  },
+  "expected_fix": {
+    "action_type": "kill_query",
+    "target_service": "orders-svc"
+  },
+  "tool_behavior": "garbage",
+  "effectiveness": [],
+  "required_evidence": {
+    "metrics": [
+      {"service": "orders-svc", "metric": "db_pool_in_use"}
+    ],
+    "logs": [
+      "orders-svc waiting on a free postgres connection"
+    ],
+    "recent_deploys": [
+      "orders-stable-2026-08-02"
+    ]
+  },
+  "symptoms": [
+    {
+      "service": "orders-svc",
+      "metric": "db_pool_in_use",
+      "value": 12,
+      "baseline": 2,
+      "z_score": 7.0,
+      "ok": false,
+      "status_code": 503,
+      "chaos_faults": [
+        {"fault_type": "db_pool_exhaustion", "params": {"hold_count": 12}}
+      ],
+      "logs": ["orders-svc waiting on a free postgres connection"],
+      "recent_deploys": [
+        {"deploy_id": "orders-stable-2026-08-02", "service": "orders-svc", "status": "stable"}
+      ]
+    }
+  ]
+}

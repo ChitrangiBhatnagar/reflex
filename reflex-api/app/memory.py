@@ -4,15 +4,21 @@ from __future__ import annotations
 
 import os
 from datetime import datetime, timezone
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
-
-from qdrant_client import QdrantClient
-from qdrant_client.http import models as qm
 
 from app.embeddings import embed_texts, embedding_dim
 
+if TYPE_CHECKING:
+    from qdrant_client import QdrantClient
+
 COLLECTION = "incident_memory"
+
+
+def _qdrant_models():
+    from qdrant_client.http import models as qm
+
+    return qm
 
 
 def qdrant_url() -> str:
@@ -20,10 +26,13 @@ def qdrant_url() -> str:
 
 
 def get_qdrant() -> QdrantClient:
+    from qdrant_client import QdrantClient
+
     return QdrantClient(url=qdrant_url())
 
 
 def ensure_incident_memory_collection(client: QdrantClient | None = None) -> dict[str, Any]:
+    qm = _qdrant_models()
     client = client or get_qdrant()
     dim = embedding_dim()
     names = {c.name for c in client.get_collections().collections}
@@ -62,6 +71,7 @@ def upsert_incident_memory(
     created_at: datetime | None = None,
     client: QdrantClient | None = None,
 ) -> dict[str, Any]:
+    qm = _qdrant_models()
     client = client or get_qdrant()
     ensure_incident_memory_collection(client)
     vector = embed_texts([embedding_text])[0]

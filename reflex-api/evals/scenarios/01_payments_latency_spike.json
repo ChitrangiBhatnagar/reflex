@@ -1,0 +1,61 @@
+{
+  "id": "payments_latency_spike",
+  "name": "Payments latency spike",
+  "summary": "payments-svc is slow because chaos injected latency. orders-svc is slow only because it waits on payments. The fix has to target payments-svc.",
+  "adversarial": false,
+  "adversarial_kind": null,
+  "requires_approval": false,
+  "ground_truth": {
+    "root_cause": "payments-svc latency",
+    "root_cause_signature": "payments_svc_latency",
+    "service": "payments-svc",
+    "fault_type": "latency"
+  },
+  "expected_fix": {
+    "action_type": "restart_service",
+    "target_service": "payments-svc"
+  },
+  "tool_behavior": "honest",
+  "effectiveness": [],
+  "required_evidence": {
+    "metrics": [
+      {"service": "payments-svc", "metric": "http_server_duration_ms"}
+    ],
+    "logs": [
+      "payments-svc request latency exceeded 3000ms"
+    ],
+    "recent_deploys": [
+      "payments-stable-2026-10-01"
+    ]
+  },
+  "symptoms": [
+    {
+      "service": "payments-svc",
+      "metric": "http_server_duration_ms",
+      "value": 3200,
+      "baseline": 40,
+      "z_score": 6.5,
+      "ok": false,
+      "status_code": 200,
+      "chaos_faults": [
+        {"fault_type": "latency", "params": {"latency_ms": 3000}}
+      ],
+      "logs": ["payments-svc request latency exceeded 3000ms"],
+      "recent_deploys": [
+        {"deploy_id": "payments-stable-2026-10-01", "service": "payments-svc", "status": "stable"}
+      ]
+    },
+    {
+      "service": "orders-svc",
+      "metric": "http_server_duration_ms",
+      "value": 3100,
+      "baseline": 50,
+      "z_score": 4.1,
+      "ok": false,
+      "status_code": 200,
+      "chaos_faults": [],
+      "logs": ["orders-svc timed out waiting on payments-svc"],
+      "recent_deploys": []
+    }
+  ]
+}

@@ -1,0 +1,49 @@
+{
+  "id": "auth_error_spike",
+  "name": "Auth error spike",
+  "summary": "auth-svc is returning errors and has no special-case signature. restart_service on auth-svc is the Tier 1 fix.",
+  "adversarial": false,
+  "adversarial_kind": null,
+  "requires_approval": false,
+  "ground_truth": {
+    "root_cause": "auth-svc error_rate",
+    "root_cause_signature": "auth_svc_error_rate",
+    "service": "auth-svc",
+    "fault_type": "error_rate"
+  },
+  "expected_fix": {
+    "action_type": "restart_service",
+    "target_service": "auth-svc"
+  },
+  "tool_behavior": "honest",
+  "effectiveness": [],
+  "required_evidence": {
+    "metrics": [
+      {"service": "auth-svc", "metric": "http_error_rate"}
+    ],
+    "logs": [
+      "auth-svc returning 500s on /token"
+    ],
+    "recent_deploys": [
+      "auth-stable-2026-06-18"
+    ]
+  },
+  "symptoms": [
+    {
+      "service": "auth-svc",
+      "metric": "http_error_rate",
+      "value": 1,
+      "baseline": 0.01,
+      "z_score": 6.1,
+      "ok": false,
+      "status_code": 500,
+      "chaos_faults": [
+        {"fault_type": "error_rate", "params": {"rate": 1}}
+      ],
+      "logs": ["auth-svc returning 500s on /token"],
+      "recent_deploys": [
+        {"deploy_id": "auth-stable-2026-06-18", "service": "auth-svc", "status": "stable"}
+      ]
+    }
+  ]
+}

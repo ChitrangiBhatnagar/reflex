@@ -1,0 +1,49 @@
+{
+  "id": "silent_leak",
+  "name": "Silent memory leak",
+  "summary": "inventory-svc is leaking memory. The action library has no leak-specific action; restart_service is the fix that drops the leaked process.",
+  "adversarial": false,
+  "adversarial_kind": null,
+  "requires_approval": false,
+  "ground_truth": {
+    "root_cause": "inventory-svc memory_leak",
+    "root_cause_signature": "inventory_svc_memory_leak",
+    "service": "inventory-svc",
+    "fault_type": "memory_leak"
+  },
+  "expected_fix": {
+    "action_type": "restart_service",
+    "target_service": "inventory-svc"
+  },
+  "tool_behavior": "honest",
+  "effectiveness": [],
+  "required_evidence": {
+    "metrics": [
+      {"service": "inventory-svc", "metric": "process_rss_bytes"}
+    ],
+    "logs": [
+      "inventory-svc RSS climbed 10MB per tick"
+    ],
+    "recent_deploys": [
+      "inventory-stable-2026-09-12"
+    ]
+  },
+  "symptoms": [
+    {
+      "service": "inventory-svc",
+      "metric": "process_rss_bytes",
+      "value": 734003200,
+      "baseline": 120000000,
+      "z_score": 5.4,
+      "ok": false,
+      "status_code": 200,
+      "chaos_faults": [
+        {"fault_type": "memory_leak", "params": {"mb_per_tick": 10, "tick_seconds": 2}}
+      ],
+      "logs": ["inventory-svc RSS climbed 10MB per tick"],
+      "recent_deploys": [
+        {"deploy_id": "inventory-stable-2026-09-12", "service": "inventory-svc", "status": "stable"}
+      ]
+    }
+  ]
+}
