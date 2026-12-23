@@ -95,8 +95,8 @@ export default function LearningPage() {
                 <YAxis />
                 <ChartTooltip content={<ChartTooltipContent />} />
                 <ChartLegend content={<ChartLegendContent />} />
-                <Bar dataKey="success" fill="var(--color-success)" radius={4} />
-                <Bar dataKey="failure" fill="var(--color-failure)" radius={4} />
+                <Bar dataKey="success" fill="var(--healthy)" radius={4} />
+                <Bar dataKey="failure" fill="var(--critical)" radius={4} />
               </BarChart>
             </ChartContainer>
           ) : (
