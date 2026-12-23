@@ -29,6 +29,25 @@ from app.db.session import SessionLocal
 from app.memory import ensure_incident_memory_collection, upsert_incident_memory
 
 SEED_INCIDENT_ID = UUID("11111111-1111-1111-1111-111111111111")
+SEED_EMBEDDING_TEXT = (
+    "payments latency cascade; orders timeouts; "
+    "payments-svc p99 latency spiked; orders-svc timed out waiting on charge calls"
+)
+
+
+def upsert_seed_memory(created_at: datetime | None = None) -> dict:
+    """Write (or repair) the demo incident point in Qdrant."""
+    return upsert_incident_memory(
+        incident_id=SEED_INCIDENT_ID,
+        embedding_text=SEED_EMBEDDING_TEXT,
+        root_cause_signature="payments_svc_latency_cascade",
+        affected_services=["payments-svc", "orders-svc"],
+        action_taken="restart_service",
+        outcome="resolved",
+        severity="high",
+        resolved_in_ms=360_000,
+        created_at=created_at,
+    )
 
 
 async def seed() -> dict:
@@ -38,10 +57,12 @@ async def seed() -> dict:
     async with SessionLocal() as session:
         existing = await session.get(Incident, SEED_INCIDENT_ID)
         if existing:
+            upsert_seed_memory(existing.resolved_at)
             return {
                 "seeded": False,
                 "reason": "seed incident already present",
                 "incident_id": str(SEED_INCIDENT_ID),
+                "memory_repaired": True,
             }
 
         now = datetime.now(timezone.utc)
@@ -250,21 +271,7 @@ async def seed() -> dict:
 
         await session.commit()
 
-    embedding_text = (
-        "payments latency cascade; orders timeouts; "
-        "payments-svc p99 latency spiked; orders-svc timed out waiting on charge calls"
-    )
-    upsert_incident_memory(
-        incident_id=SEED_INCIDENT_ID,
-        embedding_text=embedding_text,
-        root_cause_signature="payments_svc_latency_cascade",
-        affected_services=["payments-svc", "orders-svc"],
-        action_taken="restart_service",
-        outcome="resolved",
-        severity="high",
-        resolved_in_ms=360_000,
-        created_at=resolved,
-    )
+    upsert_seed_memory(resolved)
 
     async with SessionLocal() as session:
         incident_count = await session.scalar(select(func.count()).select_from(Incident))

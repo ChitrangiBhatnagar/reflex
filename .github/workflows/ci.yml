@@ -23,8 +23,8 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements-dev.txt
 
-      - name: Ruff (tests)
-        run: ruff check tests
+      - name: Ruff
+        run: ruff check app tests scripts
 
       - name: Pytest (graph + unit; excludes eval_suite)
         run: pytest -v --tb=short -m "not eval_suite"

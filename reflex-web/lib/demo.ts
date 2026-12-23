@@ -8,14 +8,9 @@ import type {
 } from "@/lib/types";
 
 // Browser-only simulation of reflex-api so the Ops Console is explorable without Docker.
-// Enabled on any non-localhost host unless NEXT_PUBLIC_API_URL or NEXT_PUBLIC_DEMO_MODE says otherwise.
+// Opt in with NEXT_PUBLIC_DEMO_MODE=true. Live deploys talk to the real API by default.
 export function isDemoMode(): boolean {
-  const flag = process.env.NEXT_PUBLIC_DEMO_MODE;
-  if (flag === "true") return true;
-  if (flag === "false") return false;
-  if (process.env.NEXT_PUBLIC_API_URL) return false;
-  if (typeof window === "undefined") return false;
-  return !["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname);
+  return process.env.NEXT_PUBLIC_DEMO_MODE === "true";
 }
 
 type Signal = IncidentDetail["signals"][number];

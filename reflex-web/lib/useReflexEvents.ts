@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { wsUrl } from "@/lib/api";
+import { resolveWsUrl } from "@/lib/api";
 import { isDemoMode, subscribeDemo } from "@/lib/demo";
 import type { WsEnvelope } from "@/lib/types";
 
@@ -24,13 +24,15 @@ export function useReflexEvents(onEvent?: (ev: WsEnvelope) => void) {
     let closed = false;
     let retry: ReturnType<typeof setTimeout> | null = null;
 
-    const connect = () => {
+    const connect = async () => {
       if (closed) return;
-      ws = new WebSocket(wsUrl());
+      const url = await resolveWsUrl();
+      if (closed) return;
+      ws = new WebSocket(url);
       ws.onopen = () => setConnected(true);
       ws.onclose = () => {
         setConnected(false);
-        if (!closed) retry = setTimeout(connect, 2000);
+        if (!closed) retry = setTimeout(() => void connect(), 2000);
       };
       ws.onerror = () => ws?.close();
       ws.onmessage = (msg) => {
@@ -44,7 +46,7 @@ export function useReflexEvents(onEvent?: (ev: WsEnvelope) => void) {
       };
     };
 
-    connect();
+    void connect();
     return () => {
       closed = true;
       if (retry) clearTimeout(retry);
