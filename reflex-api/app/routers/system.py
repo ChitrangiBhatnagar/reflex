@@ -7,16 +7,19 @@ import time
 from typing import Any
 
 import httpx
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
 from app.agents.helpers import probe_mesh_signals
+from app.auth import AuthContext, require_scope, SCOPE_READ
 from app.topology import SERVICE_TOPOLOGY
 
 router = APIRouter(prefix="/api/system", tags=["system"])
 
 
 @router.get("/graph")
-async def system_graph() -> dict[str, Any]:
+async def system_graph(
+    auth: AuthContext = Depends(require_scope(SCOPE_READ)),
+) -> dict[str, Any]:
     health: dict[str, Any] = {}
     async with httpx.AsyncClient(timeout=3.0) as client:
         for node in SERVICE_TOPOLOGY["nodes"]:
@@ -65,7 +68,10 @@ async def system_graph() -> dict[str, Any]:
 
 
 @router.get("/metrics/{service}")
-async def service_metrics(service: str) -> dict[str, Any]:
+async def service_metrics(
+    service: str,
+    auth: AuthContext = Depends(require_scope(SCOPE_READ)),
+) -> dict[str, Any]:
     signals = await probe_mesh_signals()
     series = [s for s in signals if s.get("service") == service]
     return {"service": service, "points": series, "ts": time.time()}

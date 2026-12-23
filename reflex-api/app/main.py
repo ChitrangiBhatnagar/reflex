@@ -46,11 +46,16 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(title="Reflex API", version="0.5.0-phase5", lifespan=lifespan)
 
+def _cors_origins() -> list[str]:
+    raw = os.getenv("REFLEX_CORS_ORIGINS", "http://127.0.0.1:3000,http://localhost:3000")
+    return [origin.strip() for origin in raw.split(",") if origin.strip()]
+
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_cors_origins(),
     allow_credentials=True,
-    allow_methods=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["*"],
 )
 

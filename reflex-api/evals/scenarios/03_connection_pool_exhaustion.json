@@ -1,0 +1,49 @@
+{
+  "id": "connection_pool_exhaustion",
+  "name": "Connection pool exhaustion",
+  "summary": "orders-svc is holding database connections open. kill_query is the Tier 1 action that releases the pool.",
+  "adversarial": false,
+  "adversarial_kind": null,
+  "requires_approval": false,
+  "ground_truth": {
+    "root_cause": "orders-svc db_pool_exhaustion",
+    "root_cause_signature": "orders_svc_db_pool_exhaustion",
+    "service": "orders-svc",
+    "fault_type": "db_pool_exhaustion"
+  },
+  "expected_fix": {
+    "action_type": "kill_query",
+    "target_service": "orders-svc"
+  },
+  "tool_behavior": "honest",
+  "effectiveness": [],
+  "required_evidence": {
+    "metrics": [
+      {"service": "orders-svc", "metric": "db_pool_in_use"}
+    ],
+    "logs": [
+      "orders-svc waiting on a free postgres connection"
+    ],
+    "recent_deploys": [
+      "orders-stable-2026-08-02"
+    ]
+  },
+  "symptoms": [
+    {
+      "service": "orders-svc",
+      "metric": "db_pool_in_use",
+      "value": 12,
+      "baseline": 2,
+      "z_score": 7.0,
+      "ok": false,
+      "status_code": 503,
+      "chaos_faults": [
+        {"fault_type": "db_pool_exhaustion", "params": {"hold_count": 12}}
+      ],
+      "logs": ["orders-svc waiting on a free postgres connection"],
+      "recent_deploys": [
+        {"deploy_id": "orders-stable-2026-08-02", "service": "orders-svc", "status": "stable"}
+      ]
+    }
+  ]
+}

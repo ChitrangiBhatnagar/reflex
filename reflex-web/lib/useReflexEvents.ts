@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { wsUrl } from "@/lib/api";
+import { isDemoMode, subscribeDemo } from "@/lib/demo";
 import type { WsEnvelope } from "@/lib/types";
 
 export function useReflexEvents(onEvent?: (ev: WsEnvelope) => void) {
@@ -11,6 +12,14 @@ export function useReflexEvents(onEvent?: (ev: WsEnvelope) => void) {
   handler.current = onEvent;
 
   useEffect(() => {
+    if (isDemoMode()) {
+      setConnected(true);
+      return subscribeDemo((ev) => {
+        setLastEvent(ev);
+        handler.current?.(ev);
+      });
+    }
+
     let ws: WebSocket | null = null;
     let closed = false;
     let retry: ReturnType<typeof setTimeout> | null = null;

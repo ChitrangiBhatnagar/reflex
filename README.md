@@ -157,7 +157,7 @@ This is the intended journey from a quiet system to a closed loop.
 ### Risk-tier governance (how to trust the "auto" part)
 
 - **Tier 1** — low blast radius (e.g. kill a stuck query within bounds). Runs without waiting.
-- **Tier 2** — reversible but consequential (e.g. rollback a deploy). Needs human Approve/Reject (grace period may apply).
+- **Tier 2** — reversible but consequential (e.g. rollback a deploy). Needs explicit Approve/Reject; if no decision before the timeout, the plan is **rejected** (never auto-approved).
 - **Tier 3** — high impact. Must wait for an explicit human decision.
 
 Warden is policy code, not an LLM. Approval uses LangGraph `interrupt()` plus a checkpointer so the graph actually pauses and resumes; it is not a fake modal over a still-running script.
@@ -223,6 +223,7 @@ Every agent step should leave a row in `agent_events` with human-readable `reaso
 |-----------|------|------|
 | Ops Console | `reflex-web/` | Next.js UI: graph, incidents, approvals, chaos, memory, learning |
 | Reflex API | `reflex-api/` | FastAPI + LangGraph agents, REST, WebSockets |
+| Reflex MCP | `reflex-mcp/` | MCP server exposing incidents, approvals, chaos, memory to AI clients |
 | Target system | `target-system/` | Sandboxed mesh + chaos-engine ("the body" Reflex heals) |
 | Data | Compose | PostgreSQL, Redis, Qdrant |
 | Observability | `otel-collector/`, `prometheus/` | Traces and metrics from the mesh |
@@ -247,9 +248,11 @@ Every agent step should leave a row in `agent_events` with human-readable `reaso
 reflex/
 ├── docker-compose.yml
 ├── .env.example
+├── .cursor/mcp.json            # Example Cursor MCP config
 ├── PLANNING.md                 # Full spec and build phases
 ├── reflex-web/                 # Ops Console (Next.js + shadcn/ui)
 ├── reflex-api/                 # API + agents (FastAPI / LangGraph)
+├── reflex-mcp/                 # MCP server for Cursor / Claude Desktop
 ├── target-system/              # Sandboxed microservices + chaos-engine
 ├── otel-collector/
 └── prometheus/
@@ -285,15 +288,41 @@ curl http://localhost:8080/reachability
 
 ---
 
+## MCP (Cursor / Claude Desktop)
+
+Reflex exposes a [Model Context Protocol](https://modelcontextprotocol.io) server so agents in Cursor or Claude Desktop can read incidents, approve remediations, and (in sandbox) inject chaos.
+
+1. Start the stack: `docker compose up --build`
+2. Install the MCP package: `cd reflex-mcp && pip install -e .`
+3. Copy or merge [`.cursor/mcp.json`](./.cursor/mcp.json) into your project or user MCP settings
+4. Set `REFLEX_API_KEY` in MCP env to a secret from `REFLEX_API_KEYS` in `.env` (auth is **on** by default).
+
+The Ops Console uses a Next.js server proxy (`REFLEX_API_KEY` on `reflex-web`, not in the browser). MCP sends the same header directly to `reflex-api`. For local-only bypass, set `REFLEX_AUTH_DISABLED=true` on the API (not recommended for shared hosts).
+
+| MCP tool | API scope | Notes |
+|----------|-----------|-------|
+| `reflex_list_incidents`, `reflex_system_graph`, … | `read` | Topology, incidents, memory, learning |
+| `reflex_decide_approval` | `approve` | Resume paused LangGraph runs |
+| `reflex_chaos_inject` | `chaos` | Blocked when `REFLEX_ENV=production` |
+| `reflex_start_incident_run` | `write` | Manual agent run without chaos |
+
+See [reflex-mcp/README.md](./reflex-mcp/README.md) for the full tool list and configuration.
+
+---
+
 ## Hosting on Vercel
 
 Vercel fits the **Ops Console only** (`reflex-web`). The API, mesh, databases, and agents need Docker Compose locally or another backend host (Railway, Fly.io, Render, a VM, etc.).
 
+Live demo: https://reflex-web-sand.vercel.app
+
 1. Import https://github.com/ChitrangiBhatnagar/reflex into [Vercel](https://vercel.com/new)
 2. Set **Root Directory** to `reflex-web`
-3. Deploy (no API env needed for Phase 0 static scaffold)
+3. Deploy with no environment variables
 
-A Vercel-only deploy cannot run live Game Day end to end until `reflex-api` and the mesh are reachable and the console is pointed at them (e.g. `NEXT_PUBLIC_API_URL`).
+With no `NEXT_PUBLIC_API_URL`, the console runs in **demo mode** on any non-localhost host: the mesh, chaos scenarios, the nine agents and the approval flow are simulated in the browser (`reflex-web/lib/demo.ts`), so visitors can run a full Game Day without Docker. The header shows a `demo` badge and a banner saying so.
+
+To point the hosted console at a real backend instead, set `NEXT_PUBLIC_API_URL` to the public `https://` URL of `reflex-api` and redeploy. `NEXT_PUBLIC_DEMO_MODE=true` or `false` forces the mode either way.
 
 ```bash
 cd reflex-web

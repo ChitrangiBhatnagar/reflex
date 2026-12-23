@@ -11,6 +11,7 @@ export type IncidentSummary = {
 
 export type AgentEvent = {
   id: string;
+  incident_id?: string | null;
   agent_name: string;
   step_type: string;
   reasoning?: string | null;

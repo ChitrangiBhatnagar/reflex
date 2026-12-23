@@ -2,17 +2,25 @@
 
 from __future__ import annotations
 
+import logging
+import os
 from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID, uuid4
 
 from langgraph.types import Command
 
+from app.background import spawn_background
 from app.db.models import Incident, Signal
 from app.db.session import SessionLocal
-from app.events import publish_event
+from app.events import publish_event, set_incident_status
 from app.graph import get_graph
 from app.topology import SERVICE_TOPOLOGY
+
+logger = logging.getLogger(__name__)
+
+# MAX_RETRIES: max replan cycles after a failed verification (not counting the first medic attempt).
+# retries=0 is the first auditor failure; graph routes to strategist while retries < MAX_RETRIES.
 
 
 async def create_incident(
@@ -50,6 +58,15 @@ async def create_incident(
         return incident
 
 
+async def mark_incident_failed(incident_id: str | UUID, *, error: str) -> None:
+    async with SessionLocal() as session:
+        await set_incident_status(session, str(incident_id), "failed")
+    await publish_event(
+        "incident_status",
+        {"incident_id": str(incident_id), "status": "failed", "error": error},
+    )
+
+
 async def start_incident_graph(
     *,
     scenario_id: str | None = None,
@@ -77,7 +94,7 @@ async def start_incident_graph(
         "execution_results": [],
         "verification_result": None,
         "retries": 0,
-        "max_retries": int((__import__("os").getenv("MAX_RETRIES", "2"))),
+        "max_retries": int(os.getenv("MAX_RETRIES", "2")),
         "excluded_actions": [],
         "scenario_id": scenario_id,
         "pending_approval": None,
@@ -87,7 +104,6 @@ async def start_incident_graph(
     try:
         result = await graph.ainvoke(initial, config=config)
     except Exception as exc:  # noqa: BLE001
-        # Some LangGraph versions surface GraphInterrupt; treat as paused-for-approval.
         name = exc.__class__.__name__
         if "Interrupt" in name:
             snapshot = await graph.aget_state(config)
@@ -99,6 +115,8 @@ async def start_incident_graph(
                 "interrupt": str(exc),
                 "next": list(snapshot.next) if snapshot else [],
             }
+        logger.exception("graph run failed for incident %s", incident.id)
+        await mark_incident_failed(incident.id, error=str(exc))
         raise
 
     interrupted = False
@@ -108,13 +126,10 @@ async def start_incident_graph(
             if getattr(task, "interrupts", None):
                 interrupted = True
                 break
-    # Also detect via values / interrupts attribute on snapshot
     if snapshot and getattr(snapshot, "interrupts", None):
         interrupted = True
-    if interrupted or (snapshot and snapshot.next and "warden" in str(snapshot.next)):
-        # If still sitting on warden after invoke, approval is pending.
-        if snapshot and any("warden" in str(n) for n in (snapshot.next or ())):
-            interrupted = True
+    if snapshot and any("warden" in str(n) for n in (snapshot.next or ())):
+        interrupted = True
 
     status = result.get("status")
     if interrupted:
@@ -134,12 +149,42 @@ async def start_incident_graph(
     }
 
 
-async def resume_incident_graph(incident_id: str | UUID, decision: str) -> dict[str, Any]:
+def schedule_incident_graph(**kwargs: Any) -> None:
+    async def _run() -> None:
+        try:
+            await start_incident_graph(**kwargs)
+        except Exception:
+            logger.exception("background graph run failed")
+
+    spawn_background(_run(), name="incident-graph")
+
+
+async def resume_incident_graph(
+    incident_id: str | UUID,
+    decision: str,
+    *,
+    via: str | None = None,
+) -> dict[str, Any]:
+    from app.grace import cancel_approval_timeout, clear_approval_deadline
+
+    cancel_approval_timeout(str(incident_id))
+    await clear_approval_deadline(str(incident_id))
+
     graph = await get_graph()
     config = {"configurable": {"thread_id": str(incident_id)}}
-    result = await graph.ainvoke(Command(resume={"decision": decision}), config=config)
+    resume_payload: dict[str, str] = {"decision": decision}
+    if via:
+        resume_payload["via"] = via
+    try:
+        result = await graph.ainvoke(Command(resume=resume_payload), config=config)
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("resume failed for incident %s", incident_id)
+        await mark_incident_failed(incident_id, error=str(exc))
+        raise
     snapshot = await graph.aget_state(config)
-    interrupted = bool(snapshot and snapshot.tasks and any(getattr(t, "interrupts", None) for t in snapshot.tasks))
+    interrupted = bool(
+        snapshot and snapshot.tasks and any(getattr(t, "interrupts", None) for t in snapshot.tasks)
+    )
     return {
         "incident_id": str(incident_id),
         "status": result.get("status"),

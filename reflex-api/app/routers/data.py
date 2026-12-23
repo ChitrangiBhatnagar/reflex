@@ -10,11 +10,27 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.auth import AuthContext, require_scope, SCOPE_READ, SCOPE_WRITE
+from app.audit import audit_event
 from app.db.models import ActionEffectiveness, AgentEvent, Incident
 from app.db.session import get_session
 from app.memory import collection_stats, search_similar
 
 router = APIRouter(prefix="/api", tags=["data"])
+
+
+def _event_row(e: AgentEvent) -> dict[str, Any]:
+    return {
+        "id": str(e.id),
+        "incident_id": str(e.incident_id) if e.incident_id else None,
+        "agent_name": e.agent_name,
+        "step_type": e.step_type,
+        "reasoning": e.reasoning,
+        "confidence": e.confidence,
+        "evidence": e.evidence,
+        "output": e.output,
+        "created_at": e.created_at.isoformat() if e.created_at else None,
+    }
 
 
 @router.get("/incidents")
@@ -23,6 +39,7 @@ async def list_incidents(
     service: str | None = None,
     severity: str | None = None,
     session: AsyncSession = Depends(get_session),
+    auth: AuthContext = Depends(require_scope(SCOPE_READ)),
 ) -> dict[str, Any]:
     stmt = select(Incident).order_by(Incident.created_at.desc())
     if status:
@@ -54,6 +71,7 @@ async def list_incidents(
 async def get_incident(
     incident_id: UUID,
     session: AsyncSession = Depends(get_session),
+    auth: AuthContext = Depends(require_scope(SCOPE_READ)),
 ) -> dict[str, Any]:
     stmt = (
         select(Incident)
@@ -93,19 +111,7 @@ async def get_incident(
             }
             for s in incident.signals
         ],
-        "agent_events": [
-            {
-                "id": str(e.id),
-                "agent_name": e.agent_name,
-                "step_type": e.step_type,
-                "reasoning": e.reasoning,
-                "confidence": e.confidence,
-                "output": e.output,
-                "evidence": e.evidence,
-                "created_at": e.created_at.isoformat() if e.created_at else None,
-            }
-            for e in events
-        ],
+        "agent_events": [_event_row(e) for e in events],
         "actions": [
             {
                 "id": str(a.id),
@@ -125,6 +131,7 @@ async def get_incident(
 async def list_events(
     incident_id: UUID,
     session: AsyncSession = Depends(get_session),
+    auth: AuthContext = Depends(require_scope(SCOPE_READ)),
 ) -> dict[str, Any]:
     stmt = (
         select(AgentEvent)
@@ -135,25 +142,27 @@ async def list_events(
     return {
         "incident_id": str(incident_id),
         "count": len(rows),
-        "events": [
-            {
-                "id": str(e.id),
-                "agent_name": e.agent_name,
-                "step_type": e.step_type,
-                "reasoning": e.reasoning,
-                "confidence": e.confidence,
-                "evidence": e.evidence,
-                "output": e.output,
-                "created_at": e.created_at.isoformat() if e.created_at else None,
-            }
-            for e in rows
-        ],
+        "events": [_event_row(e) for e in rows],
     }
+
+
+@router.get("/events/recent")
+async def recent_events(
+    limit: int = Query(50, ge=1, le=200),
+    session: AsyncSession = Depends(get_session),
+    auth: AuthContext = Depends(require_scope(SCOPE_READ)),
+) -> dict[str, Any]:
+    """Global agent event stream seed for the Ops Console timeline."""
+    stmt = select(AgentEvent).order_by(AgentEvent.created_at.desc()).limit(limit)
+    rows = (await session.execute(stmt)).scalars().all()
+    events = [_event_row(e) for e in reversed(rows)]
+    return {"count": len(events), "events": events}
 
 
 @router.get("/learning/effectiveness")
 async def learning_effectiveness(
     session: AsyncSession = Depends(get_session),
+    auth: AuthContext = Depends(require_scope(SCOPE_READ)),
 ) -> dict[str, Any]:
     rows = (
         await session.execute(select(ActionEffectiveness).order_by(ActionEffectiveness.last_updated.desc()))
@@ -175,12 +184,17 @@ async def learning_effectiveness(
 
 
 @router.get("/memory/stats")
-async def memory_stats() -> dict[str, Any]:
+async def memory_stats(
+    auth: AuthContext = Depends(require_scope(SCOPE_READ)),
+) -> dict[str, Any]:
     return collection_stats()
 
 
 @router.get("/memory/map")
-async def memory_map(limit: int = Query(100, ge=1, le=500)) -> dict[str, Any]:
+async def memory_map(
+    limit: int = Query(100, ge=1, le=500),
+    auth: AuthContext = Depends(require_scope(SCOPE_READ)),
+) -> dict[str, Any]:
     """2D projection of incident_memory vectors (PCA-style via first two dims + norm)."""
     from app.memory import COLLECTION, ensure_incident_memory_collection, get_qdrant
 
@@ -210,6 +224,7 @@ async def memory_similar_incident(
     incident_id: UUID,
     limit: int = Query(5, ge=1, le=20),
     session: AsyncSession = Depends(get_session),
+    auth: AuthContext = Depends(require_scope(SCOPE_READ)),
 ) -> dict[str, Any]:
     incident = await session.get(Incident, incident_id)
     if not incident:
@@ -226,16 +241,26 @@ async def memory_similar_incident(
 async def memory_similar(
     q: str = Query(..., min_length=3, description="Symptom / root-cause text to embed and search"),
     limit: int = Query(5, ge=1, le=20),
+    auth: AuthContext = Depends(require_scope(SCOPE_READ)),
 ) -> dict[str, Any]:
     return {"query": q, "results": search_similar(q, limit=limit)}
 
 
 @router.post("/incidents/run")
-async def run_incident(body: dict[str, Any] | None = None) -> dict[str, Any]:
+async def run_incident(
+    body: dict[str, Any] | None = None,
+    auth: AuthContext = Depends(require_scope(SCOPE_WRITE)),
+) -> dict[str, Any]:
     """Manually start an agent graph run (without chaos)."""
     from app.runner import start_incident_graph
 
     body = body or {}
+    audit_event(
+        actor=auth.key_id,
+        action="incident.run",
+        resource="manual",
+        detail=body,
+    )
     return await start_incident_graph(
         scenario_id=body.get("scenario_id"),
         severity=body.get("severity", "medium"),

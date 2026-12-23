@@ -85,6 +85,28 @@ class ChaosState:
             "expires_at": expires_at,
         }
 
+    def clear(self) -> dict[str, Any]:
+        """Stop active faults and release held resources (remediation helper)."""
+        self._leak_stop.set()
+        held: list[Any] = []
+        with self._lock:
+            cleared_faults = len(self.faults)
+            self.faults.clear()
+            self._leak_chunks.clear()
+            held = list(self._held_conns)
+            self._held_conns.clear()
+        for conn in held:
+            try:
+                conn.close()
+            except Exception:  # noqa: BLE001
+                pass
+        return {
+            "ok": True,
+            "service": self.service_name,
+            "cleared_faults": cleared_faults,
+            "released_db_connections": len(held),
+        }
+
     def status(self) -> dict[str, Any]:
         faults = self.active()
         return {
@@ -176,6 +198,10 @@ def chaos_router(state: ChaosState) -> APIRouter:
     @router.get("/__chaos__/status")
     async def chaos_status() -> dict[str, Any]:
         return state.status()
+
+    @router.post("/__chaos__/clear")
+    async def chaos_clear() -> dict[str, Any]:
+        return state.clear()
 
     return router
 

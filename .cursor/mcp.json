@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "reflex": {
+      "command": "reflex-mcp",
+      "args": [],
+      "env": {
+        "REFLEX_API_URL": "http://localhost:8080",
+        "REFLEX_API_KEY": "",
+        "REFLEX_ENV": "sandbox",
+        "REFLEX_TENANT_ID": "default"
+      }
+    }
+  }
+}

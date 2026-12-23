@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from app.events import set_incident_status, write_agent_event
-from app.llm_client import chat_json
+from app.llm_client import chat_json_async, strip_llm_meta
 from app.memory import search_similar
 from app.state import ReflexState
 
@@ -62,10 +63,10 @@ async def pathologist(state: ReflexState) -> dict[str, Any]:
     incident_id = state.get("incident_id")
     signals = state.get("correlated_signals") or state.get("raw_signals") or []
     text = " ".join(f"{s.get('service')} {s.get('metric')} {s.get('value')}" for s in signals[:8])
-    similar = search_similar(text or "unknown incident", limit=3)
+    similar = await asyncio.to_thread(search_similar, text or "unknown incident", limit=3)
     fallback = _heuristic_diagnosis(signals, similar)
 
-    llm = chat_json(
+    llm_raw = await chat_json_async(
         system=(
             "You are an SRE pathologist. Every diagnosis MUST cite evidence. "
             "Return JSON with root_cause, root_cause_signature, confidence, evidence(list), "
@@ -74,6 +75,7 @@ async def pathologist(state: ReflexState) -> dict[str, Any]:
         user=f"signals={signals[:15]}\nsimilar={similar}\nReject ungrounded claims.",
         fallback=fallback,
     )
+    llm, llm_meta = strip_llm_meta(dict(llm_raw))
     evidence = llm.get("evidence") or []
     if not evidence:
         llm = fallback
@@ -96,7 +98,7 @@ async def pathologist(state: ReflexState) -> dict[str, Any]:
         output=diagnosis,
         reasoning=diagnosis["summary"],
         confidence=diagnosis["confidence"],
-        evidence={"items": evidence},
+        evidence={"items": evidence, "llm": llm_meta},
     )
 
     if incident_id:

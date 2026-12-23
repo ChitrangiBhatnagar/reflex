@@ -16,7 +16,6 @@ async def auditor(state: ReflexState) -> dict[str, Any]:
     await asyncio.sleep(wait_s)
 
     affected = []
-    diagnosis = state.get("diagnosis") or {}
     if incident_id:
         from uuid import UUID
 

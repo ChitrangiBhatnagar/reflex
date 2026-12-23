@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 import os
 import re
 from typing import Any
+
+logger = logging.getLogger(__name__)
+
+LLM_META_KEY = "_llm_meta"
 
 
 def llm_provider() -> str:
@@ -21,6 +27,11 @@ def _nvidia_api_key() -> str:
     ).strip()
 
 
+def strip_llm_meta(payload: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    meta = dict(payload.pop(LLM_META_KEY, {}) or {})
+    return payload, meta
+
+
 def chat_json(system: str, user: str, *, fallback: dict[str, Any]) -> dict[str, Any]:
     """Return parsed JSON from the model, or `fallback` when offline/unconfigured."""
     provider = llm_provider()
@@ -28,17 +39,34 @@ def chat_json(system: str, user: str, *, fallback: dict[str, Any]) -> dict[str, 
 
     if provider in {"nemotron", "nvidia", "nim"} and key:
         try:
-            return _nemotron_json(system, user, api_key=key)
-        except Exception:  # noqa: BLE001
-            return fallback
+            parsed = _nemotron_json(system, user, api_key=key)
+            return {**parsed, LLM_META_KEY: {"source": "model", "provider": provider}}
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("LLM call failed; using fallback: %s", exc, exc_info=True)
+            return {
+                **fallback,
+                LLM_META_KEY: {"source": "fallback", "provider": provider, "error": str(exc)},
+            }
 
     if provider == "openai" and key:
         try:
-            return _openai_json(system, user, api_key=key)
-        except Exception:  # noqa: BLE001
-            return fallback
+            parsed = _openai_json(system, user, api_key=key)
+            return {**parsed, LLM_META_KEY: {"source": "model", "provider": "openai"}}
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("LLM call failed; using fallback: %s", exc, exc_info=True)
+            return {
+                **fallback,
+                LLM_META_KEY: {"source": "fallback", "provider": "openai", "error": str(exc)},
+            }
 
-    return fallback
+    if provider not in {"offline", "deterministic", ""} and not key:
+        logger.info("LLM offline for provider=%s (no API key); using fallback", provider)
+
+    return {**fallback, LLM_META_KEY: {"source": "fallback", "provider": provider or "offline"}}
+
+
+async def chat_json_async(system: str, user: str, *, fallback: dict[str, Any]) -> dict[str, Any]:
+    return await asyncio.to_thread(chat_json, system, user, fallback=fallback)
 
 
 def _nemotron_json(system: str, user: str, *, api_key: str) -> dict[str, Any]:
@@ -49,8 +77,6 @@ def _nemotron_json(system: str, user: str, *, api_key: str) -> dict[str, Any]:
     model = os.getenv("LLM_MODEL", "nvidia/nemotron-3-nano-30b-a3b")
     client = OpenAI(api_key=api_key, base_url=base_url)
 
-    # Nemotron may not honor response_format=json_object; force JSON in the prompt
-    # and parse robustly. Disable "thinking" for lower latency / cleaner JSON.
     json_system = (
         f"{system}\n\n"
         "Respond with a single valid JSON object only. "

@@ -34,8 +34,6 @@ export function IncidentFeed() {
 
   useEffect(() => {
     void load();
-    const id = setInterval(() => void load(), 5000);
-    return () => clearInterval(id);
   }, []);
 
   const open = incidents.filter((i) => !["resolved", "failed", "escalated"].includes(i.status));

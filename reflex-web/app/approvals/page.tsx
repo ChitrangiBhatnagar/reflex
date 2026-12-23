@@ -5,6 +5,7 @@ import Link from "next/link";
 import { toast } from "sonner";
 import { ShieldCheckIcon } from "@phosphor-icons/react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -25,6 +26,10 @@ type PendingItem = {
   affected_services: string[];
   root_cause_signature?: string;
   root_cause_summary?: string;
+  max_risk_tier?: number;
+  approval_deadline?: string | null;
+  approval_seconds_remaining?: number | null;
+  tier2_approval_timeout_seconds?: number | null;
   actions: Array<{
     id: string;
     action_type: string;
@@ -34,6 +39,40 @@ type PendingItem = {
     status: string;
   }>;
 };
+
+function ApprovalTimeoutCountdown({
+  deadline,
+  initialRemaining,
+}: {
+  deadline?: string | null;
+  initialRemaining?: number | null;
+}) {
+  const [remaining, setRemaining] = useState<number | null>(initialRemaining ?? null);
+
+  useEffect(() => {
+    if (!deadline) {
+      setRemaining(null);
+      return;
+    }
+    const tick = () => {
+      const ends = new Date(deadline).getTime();
+      const secs = Math.max(0, Math.floor((ends - Date.now()) / 1000));
+      setRemaining(secs);
+    };
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, [deadline]);
+
+  if (remaining == null) return null;
+  const mins = Math.floor(remaining / 60);
+  const secs = remaining % 60;
+  return (
+    <Badge variant="outline" className="font-mono text-[10px] text-anomaly">
+      Rejects if no decision in {mins}:{secs.toString().padStart(2, "0")}
+    </Badge>
+  );
+}
 
 export default function ApprovalsPage() {
   const [pending, setPending] = useState<PendingItem[]>([]);
@@ -50,13 +89,11 @@ export default function ApprovalsPage() {
   };
 
   useReflexEvents((ev) => {
-    if (ev.type === "incident_status") void load();
+    if (ev.type === "incident_status" || ev.type === "approval_pending") void load();
   });
 
   useEffect(() => {
     void load();
-    const id = setInterval(() => void load(), 4000);
-    return () => clearInterval(id);
   }, []);
 
   const decide = async (actionId: string, decision: "approved" | "rejected") => {
@@ -82,7 +119,7 @@ export default function ApprovalsPage() {
       <div>
         <h1 className="font-heading text-3xl tracking-tight">Approvals</h1>
         <p className="text-sm text-muted-foreground">
-          Tier 2/3 actions pause via LangGraph interrupt until you Approve or Reject.
+          Tier 2 and Tier 3 require an explicit Approve or Reject. Unresolved Tier 2 requests reject after the timeout.
         </p>
       </div>
       {message && (
@@ -113,14 +150,26 @@ export default function ApprovalsPage() {
             <li key={item.incident_id}>
               <Card className="ring-anomaly/30">
                 <CardHeader>
-                  <CardTitle>
-                    <Link
-                      href={`/incidents/${item.incident_id}`}
-                      className="underline-offset-2 hover:underline"
-                    >
-                      {item.root_cause_signature || item.incident_id.slice(0, 8)}
-                    </Link>
-                  </CardTitle>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <CardTitle>
+                      <Link
+                        href={`/incidents/${item.incident_id}`}
+                        className="underline-offset-2 hover:underline"
+                      >
+                        {item.root_cause_signature || item.incident_id.slice(0, 8)}
+                      </Link>
+                    </CardTitle>
+                    {item.max_risk_tier === 2 ? (
+                      <ApprovalTimeoutCountdown
+                        deadline={item.approval_deadline}
+                        initialRemaining={item.approval_seconds_remaining}
+                      />
+                    ) : (
+                      <Badge variant="outline" className="font-mono text-[10px] text-critical">
+                        Tier 3 — explicit approval required
+                      </Badge>
+                    )}
+                  </div>
                   <CardDescription>{item.root_cause_summary}</CardDescription>
                   <p className="font-mono text-[11px] text-muted-foreground">
                     {(item.affected_services || []).join(", ")} · {item.severity}
