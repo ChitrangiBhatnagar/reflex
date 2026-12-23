@@ -3,12 +3,10 @@
 from __future__ import annotations
 
 import asyncio
-import os
 
-import redis.asyncio as redis
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
-EVENTS_CHANNEL = os.getenv("REDIS_EVENTS_CHANNEL", "reflex:events")
+from app.events import EVENTS_CHANNEL, redis_client
 
 router = APIRouter(tags=["ws"])
 
@@ -16,7 +14,7 @@ router = APIRouter(tags=["ws"])
 @router.websocket("/ws/events")
 async def ws_events(websocket: WebSocket) -> None:
     await websocket.accept()
-    r = redis.from_url(os.getenv("REDIS_URL", "redis://redis:6379/0"), decode_responses=True)
+    r = redis_client()
     pubsub = r.pubsub()
     await pubsub.subscribe(EVENTS_CHANNEL)
     try:

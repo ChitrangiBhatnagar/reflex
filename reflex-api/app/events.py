@@ -17,13 +17,13 @@ from app.db.session import SessionLocal
 EVENTS_CHANNEL = os.getenv("REDIS_EVENTS_CHANNEL", "reflex:events")
 
 
-def _redis() -> redis.Redis:
+def redis_client() -> redis.Redis:
     return redis.from_url(os.getenv("REDIS_URL", "redis://redis:6379/0"), decode_responses=True)
 
 
 async def publish_event(event_type: str, payload: dict[str, Any]) -> None:
     message = json.dumps({"type": event_type, "payload": payload, "ts": datetime.now(timezone.utc).isoformat()})
-    r = _redis()
+    r = redis_client()
     try:
         await r.publish(EVENTS_CHANNEL, message)
     finally:

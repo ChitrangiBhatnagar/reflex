@@ -3,25 +3,24 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from typing import Any
+from uuid import UUID
 
 from app.agents.helpers import probe_mesh_signals
+from app.db.models import Incident
+from app.db.session import SessionLocal
 from app.events import set_incident_status, write_agent_event
 from app.state import ReflexState
 
 
 async def auditor(state: ReflexState) -> dict[str, Any]:
     incident_id = state.get("incident_id")
-    wait_s = float((__import__("os").getenv("AUDITOR_WAIT_SECONDS", "3")))
+    wait_s = float(os.getenv("AUDITOR_WAIT_SECONDS", "3"))
     await asyncio.sleep(wait_s)
 
-    affected = []
+    affected: list[str] = []
     if incident_id:
-        from uuid import UUID
-
-        from app.db.models import Incident
-        from app.db.session import SessionLocal
-
         async with SessionLocal() as session:
             inc = await session.get(Incident, UUID(str(incident_id)))
             if inc:
@@ -71,8 +70,6 @@ async def auditor(state: ReflexState) -> dict[str, Any]:
         next_retries = retries + 1
 
     if incident_id:
-        from app.db.session import SessionLocal
-
         async with SessionLocal() as session:
             await set_incident_status(session, incident_id, status)
 

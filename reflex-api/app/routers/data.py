@@ -19,6 +19,19 @@ from app.memory import collection_stats, search_similar
 router = APIRouter(prefix="/api", tags=["data"])
 
 
+def _incident_summary(incident: Incident) -> dict[str, Any]:
+    return {
+        "id": str(incident.id),
+        "status": incident.status,
+        "severity": incident.severity,
+        "affected_services": incident.affected_services,
+        "root_cause_signature": incident.root_cause_signature,
+        "scenario_id": incident.scenario_id,
+        "created_at": incident.created_at.isoformat() if incident.created_at else None,
+        "resolved_at": incident.resolved_at.isoformat() if incident.resolved_at else None,
+    }
+
+
 def _event_row(e: AgentEvent) -> dict[str, Any]:
     return {
         "id": str(e.id),
@@ -51,19 +64,7 @@ async def list_incidents(
         rows = [r for r in rows if service in (r.affected_services or [])]
     return {
         "count": len(rows),
-        "incidents": [
-            {
-                "id": str(r.id),
-                "status": r.status,
-                "severity": r.severity,
-                "affected_services": r.affected_services,
-                "root_cause_signature": r.root_cause_signature,
-                "scenario_id": r.scenario_id,
-                "created_at": r.created_at.isoformat() if r.created_at else None,
-                "resolved_at": r.resolved_at.isoformat() if r.resolved_at else None,
-            }
-            for r in rows
-        ],
+        "incidents": [_incident_summary(r) for r in rows],
     }
 
 

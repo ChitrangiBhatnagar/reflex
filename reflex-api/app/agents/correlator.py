@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 from typing import Any
+from uuid import UUID
 
+from app.db.models import Incident
+from app.db.session import SessionLocal
 from app.events import set_incident_status, write_agent_event
 from app.llm_client import chat_json_async, strip_llm_meta
 from app.state import ReflexState
@@ -58,11 +61,6 @@ async def correlator(state: ReflexState) -> dict[str, Any]:
         "status": "diagnosing" if formed else "failed",
     }
     if incident_id:
-        from uuid import UUID
-
-        from app.db.models import Incident
-        from app.db.session import SessionLocal
-
         async with SessionLocal() as session:
             await set_incident_status(session, incident_id, updates["status"])
             if formed:

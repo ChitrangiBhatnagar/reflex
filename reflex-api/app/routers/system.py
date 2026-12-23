@@ -2,16 +2,15 @@
 
 from __future__ import annotations
 
-import os
 import time
 from typing import Any
 
 import httpx
 from fastapi import APIRouter, Depends
 
-from app.agents.helpers import probe_mesh_signals
+from app.agents.helpers import fetch_service_health_and_chaos, probe_mesh_signals
 from app.auth import AuthContext, require_scope, SCOPE_READ
-from app.topology import SERVICE_TOPOLOGY
+from app.topology import SERVICE_TOPOLOGY, service_base_url
 
 router = APIRouter(prefix="/api/system", tags=["system"])
 
@@ -28,35 +27,19 @@ async def system_graph(
                 # Lightweight TCP/redis probe via env hosts
                 health[node_id] = {"ok": True, "role": node["role"], "note": "data-plane assumed up"}
                 continue
-            env_key = {
-                "gateway": "GATEWAY_URL",
-                "auth-svc": "AUTH_SVC_URL",
-                "catalog-svc": "CATALOG_SVC_URL",
-                "orders-svc": "ORDERS_SVC_URL",
-                "payments-svc": "PAYMENTS_SVC_URL",
-                "inventory-svc": "INVENTORY_SVC_URL",
-            }.get(node_id)
-            base = os.getenv(env_key, "") if env_key else ""
+            base = service_base_url(node_id)
             if not base:
                 health[node_id] = {"ok": False, "error": "no url"}
                 continue
             try:
-                r = await client.get(f"{base.rstrip('/')}/health")
-                body = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
-                chaos = []
-                try:
-                    c = await client.get(f"{base.rstrip('/')}/__chaos__/status")
-                    if c.status_code == 200:
-                        chaos = c.json().get("active_faults") or []
-                except Exception:  # noqa: BLE001
-                    pass
+                _status_code, ok, body, chaos = await fetch_service_health_and_chaos(client, base)
                 state = "healthy"
-                if r.status_code != 200:
+                if not ok:
                     state = "critical"
                 elif chaos:
                     state = "degraded"
                 health[node_id] = {
-                    "ok": r.status_code == 200,
+                    "ok": ok,
                     "state": state,
                     "phase": body.get("phase"),
                     "active_faults": chaos,

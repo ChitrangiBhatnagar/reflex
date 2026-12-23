@@ -4,17 +4,17 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Coroutine
+from typing import Any, Coroutine
 
 logger = logging.getLogger(__name__)
-_tasks: set[asyncio.Task[None]] = set()
+_tasks: set[asyncio.Task[Any]] = set()
 
 
-def spawn_background(coro: Coroutine[None, None, None], *, name: str) -> asyncio.Task[None]:
+def spawn_background(coro: Coroutine[Any, Any, Any], *, name: str) -> asyncio.Task[Any]:
     task = asyncio.create_task(coro, name=name)
     _tasks.add(task)
 
-    def _done(t: asyncio.Task[None]) -> None:
+    def _done(t: asyncio.Task[Any]) -> None:
         _tasks.discard(t)
         if t.cancelled():
             return

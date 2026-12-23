@@ -166,6 +166,10 @@ def _install_mocks(monkeypatch: Any, mesh: MockMesh, store: MemoryStore, trace: 
     # These modules bind SessionLocal at import time, so patching app.db.session
     # alone leaves them holding the real sessionmaker.
     for module_name in (
+        "app.agents.sentinel",
+        "app.agents.correlator",
+        "app.agents.pathologist",
+        "app.agents.auditor",
         "app.agents.strategist",
         "app.agents.warden",
         "app.agents.medic",
@@ -206,8 +210,10 @@ def _install_mocks(monkeypatch: Any, mesh: MockMesh, store: MemoryStore, trace: 
         )
         return output
 
-    monkeypatch.setattr(importlib.import_module("app.agents.sentinel"), "probe_mesh_signals", _probe)
-    monkeypatch.setattr(importlib.import_module("app.agents.auditor"), "probe_mesh_signals", _probe)
+    helpers_mod = importlib.import_module("app.agents.helpers")
+    monkeypatch.setattr(helpers_mod, "probe_mesh_signals", _probe)
+    for module_name in ("app.agents.sentinel", "app.agents.auditor"):
+        monkeypatch.setattr(importlib.import_module(module_name), "probe_mesh_signals", _probe)
 
     def _similar(*_args: Any, **_kwargs: Any) -> list[dict[str, Any]]:
         trace.add_tool(

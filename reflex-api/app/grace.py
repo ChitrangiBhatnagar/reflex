@@ -9,9 +9,8 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID
 
-import redis.asyncio as redis
-
 from app.background import spawn_background
+from app.events import redis_client
 from app.db.models import Incident
 from app.db.session import SessionLocal
 
@@ -19,10 +18,6 @@ logger = logging.getLogger(__name__)
 
 _pending: dict[str, asyncio.Task[None]] = {}
 DEADLINE_KEY_PREFIX = "reflex:approval_deadline:"
-
-
-def _redis() -> redis.Redis:
-    return redis.from_url(os.getenv("REDIS_URL", "redis://redis:6379/0"), decode_responses=True)
 
 
 def tier2_approval_timeout_seconds() -> int:
@@ -33,7 +28,7 @@ async def set_approval_deadline(incident_id: str, seconds: int | None = None) ->
     seconds = seconds or tier2_approval_timeout_seconds()
     deadline = datetime.now(timezone.utc) + timedelta(seconds=seconds)
     iso = deadline.isoformat()
-    r = _redis()
+    r = redis_client()
     try:
         await r.setex(f"{DEADLINE_KEY_PREFIX}{incident_id}", seconds + 120, iso)
     finally:
@@ -42,7 +37,7 @@ async def set_approval_deadline(incident_id: str, seconds: int | None = None) ->
 
 
 async def get_approval_deadline(incident_id: str) -> str | None:
-    r = _redis()
+    r = redis_client()
     try:
         return await r.get(f"{DEADLINE_KEY_PREFIX}{incident_id}")
     finally:
@@ -50,7 +45,7 @@ async def get_approval_deadline(incident_id: str) -> str | None:
 
 
 async def clear_approval_deadline(incident_id: str) -> None:
-    r = _redis()
+    r = redis_client()
     try:
         await r.delete(f"{DEADLINE_KEY_PREFIX}{incident_id}")
     finally:

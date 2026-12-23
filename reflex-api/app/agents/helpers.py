@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import math
-import os
 import time
+from datetime import datetime, timezone
 from typing import Any
 
 import httpx
 
-from app.topology import ACTION_RISK_TIERS
+from app.topology import ACTION_RISK_TIERS, mesh_http_service_targets
 
 # In-process rolling baselines for Sentinel (process-local; fine for sandbox).
 _BASELINES: dict[str, list[float]] = {}
@@ -32,37 +32,41 @@ def update_baseline(service: str, metric: str, value: float, window: int = 20) -
     return mean, z
 
 
+async def fetch_service_health_and_chaos(
+    client: httpx.AsyncClient, base: str
+) -> tuple[int, bool, dict[str, Any], list[dict[str, Any]]]:
+    """GET /health and /__chaos__/status for one mesh service base URL."""
+    status_code = 0
+    ok = False
+    body: dict[str, Any] = {}
+    chaos_faults: list[dict[str, Any]] = []
+    try:
+        r = await client.get(f"{base.rstrip('/')}/health")
+        status_code = r.status_code
+        ok = r.status_code == 200
+        if r.headers.get("content-type", "").startswith("application/json"):
+            body = r.json()
+        try:
+            c = await client.get(f"{base.rstrip('/')}/__chaos__/status")
+            if c.status_code == 200:
+                chaos_faults = c.json().get("active_faults") or []
+        except Exception:  # noqa: BLE001
+            pass
+    except Exception:  # noqa: BLE001
+        ok = False
+    return status_code, ok, body, chaos_faults
+
+
 async def probe_mesh_signals() -> list[dict[str, Any]]:
     """Collect lightweight health/latency signals from the mesh + chaos status."""
-    targets = {
-        "gateway": os.getenv("GATEWAY_URL", "http://gateway:8000"),
-        "auth-svc": os.getenv("AUTH_SVC_URL", "http://auth-svc:8001"),
-        "catalog-svc": os.getenv("CATALOG_SVC_URL", "http://catalog-svc:8002"),
-        "orders-svc": os.getenv("ORDERS_SVC_URL", "http://orders-svc:8003"),
-        "payments-svc": os.getenv("PAYMENTS_SVC_URL", "http://payments-svc:8004"),
-        "inventory-svc": os.getenv("INVENTORY_SVC_URL", "http://inventory-svc:8005"),
-    }
+    targets = mesh_http_service_targets()
     signals: list[dict[str, Any]] = []
+    detected_at = datetime.now(timezone.utc).isoformat()
     async with httpx.AsyncClient(timeout=3.0) as client:
         for service, base in targets.items():
             start = time.perf_counter()
-            ok = False
-            status_code = 0
-            chaos_faults: list[dict[str, Any]] = []
-            try:
-                r = await client.get(f"{base.rstrip('/')}/health")
-                status_code = r.status_code
-                ok = r.status_code == 200
-                latency_ms = (time.perf_counter() - start) * 1000
-                try:
-                    c = await client.get(f"{base.rstrip('/')}/__chaos__/status")
-                    if c.status_code == 200:
-                        chaos_faults = c.json().get("active_faults") or []
-                except Exception:  # noqa: BLE001
-                    pass
-            except Exception:  # noqa: BLE001
-                latency_ms = (time.perf_counter() - start) * 1000
-                ok = False
+            status_code, ok, _body, chaos_faults = await fetch_service_health_and_chaos(client, base)
+            latency_ms = (time.perf_counter() - start) * 1000
 
             # Artificial boost when chaos latency/error is active so Sentinel trips.
             for fault in chaos_faults:
@@ -93,7 +97,7 @@ async def probe_mesh_signals() -> list[dict[str, Any]]:
                         "ok": ok,
                         "status_code": status_code,
                         "chaos_faults": chaos_faults,
-                        "detected_at": time.time(),
+                        "detected_at": detected_at,
                     }
                 )
     return signals
