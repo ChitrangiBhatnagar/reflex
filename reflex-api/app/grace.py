@@ -9,9 +9,10 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID
 
-import redis.asyncio as redis
-
 from app.background import spawn_background
+from app.events import redis_client
+from sqlalchemy import select
+
 from app.db.models import Incident
 from app.db.session import SessionLocal
 
@@ -19,10 +20,6 @@ logger = logging.getLogger(__name__)
 
 _pending: dict[str, asyncio.Task[None]] = {}
 DEADLINE_KEY_PREFIX = "reflex:approval_deadline:"
-
-
-def _redis() -> redis.Redis:
-    return redis.from_url(os.getenv("REDIS_URL", "redis://redis:6379/0"), decode_responses=True)
 
 
 def tier2_approval_timeout_seconds() -> int:
@@ -33,7 +30,7 @@ async def set_approval_deadline(incident_id: str, seconds: int | None = None) ->
     seconds = seconds or tier2_approval_timeout_seconds()
     deadline = datetime.now(timezone.utc) + timedelta(seconds=seconds)
     iso = deadline.isoformat()
-    r = _redis()
+    r = redis_client()
     try:
         await r.setex(f"{DEADLINE_KEY_PREFIX}{incident_id}", seconds + 120, iso)
     finally:
@@ -42,7 +39,7 @@ async def set_approval_deadline(incident_id: str, seconds: int | None = None) ->
 
 
 async def get_approval_deadline(incident_id: str) -> str | None:
-    r = _redis()
+    r = redis_client()
     try:
         return await r.get(f"{DEADLINE_KEY_PREFIX}{incident_id}")
     finally:
@@ -50,7 +47,7 @@ async def get_approval_deadline(incident_id: str) -> str | None:
 
 
 async def clear_approval_deadline(incident_id: str) -> None:
-    r = _redis()
+    r = redis_client()
     try:
         await r.delete(f"{DEADLINE_KEY_PREFIX}{incident_id}")
     finally:
@@ -117,3 +114,39 @@ clear_grace_deadline = clear_approval_deadline
 cancel_grace = cancel_approval_timeout
 grace_meta_for_incident = approval_deadline_meta
 schedule_tier2_grace = schedule_tier2_approval_timeout
+
+
+async def recover_awaiting_approval_timeouts() -> None:
+    """On API startup, reject expired approvals or reschedule in-process timers."""
+    from app.runner import resume_incident_graph
+
+    async with SessionLocal() as session:
+        rows = (
+            await session.execute(select(Incident).where(Incident.status == "awaiting_approval"))
+        ).scalars().all()
+
+    now = datetime.now(timezone.utc)
+    for incident in rows:
+        incident_id = str(incident.id)
+        deadline_str = await get_approval_deadline(incident_id)
+        remaining: int | None = None
+        if deadline_str:
+            try:
+                ends = datetime.fromisoformat(deadline_str)
+                if ends.tzinfo is None:
+                    ends = ends.replace(tzinfo=timezone.utc)
+                remaining = int((ends - now).total_seconds())
+            except ValueError:
+                remaining = -1
+
+        if remaining is not None and remaining <= 0:
+            logger.info("approval deadline expired for %s; rejecting on startup", incident_id)
+            await resume_incident_graph(incident_id, "rejected", via="approval_timeout")
+            await clear_approval_deadline(incident_id)
+            continue
+
+        seconds = remaining if remaining is not None and remaining > 0 else tier2_approval_timeout_seconds()
+        if remaining is None:
+            await set_approval_deadline(incident_id, seconds)
+        schedule_tier2_approval_timeout(incident_id, seconds)
+        logger.info("rescheduled approval timeout for %s in %ss", incident_id, seconds)

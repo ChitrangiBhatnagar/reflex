@@ -53,6 +53,10 @@ export async function resolveWsUrl(): Promise<string> {
   return wsUrl();
 }
 
+export function usesReflexProxy(): boolean {
+  return !isDemoMode() && useApiProxy();
+}
+
 export async function apiGet<T>(path: string): Promise<T> {
   if (isDemoMode()) return demoGet<T>(path);
   const res = await fetch(`${apiBase()}${path}`, { cache: "no-store" });

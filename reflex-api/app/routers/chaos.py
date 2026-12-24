@@ -13,10 +13,9 @@ from app.auth import AuthContext, require_scope, SCOPE_CHAOS, SCOPE_READ
 from app.audit import audit_event
 from app.events import publish_event
 from app.runner import start_incident_graph
+from app.topology import chaos_engine_url
 
 router = APIRouter(prefix="/api/chaos", tags=["chaos"])
-
-CHAOS_ENGINE_URL = os.getenv("CHAOS_ENGINE_URL", "http://chaos-engine:8100")
 
 
 @router.get("/scenarios")
@@ -24,7 +23,7 @@ async def scenarios(
     auth: AuthContext = Depends(require_scope(SCOPE_READ)),
 ) -> Any:
     async with httpx.AsyncClient(timeout=10.0) as client:
-        r = await client.get(f"{CHAOS_ENGINE_URL.rstrip('/')}/scenarios")
+        r = await client.get(f"{chaos_engine_url().rstrip('/')}/scenarios")
         if r.status_code != 200:
             raise HTTPException(status_code=r.status_code, detail=r.text)
         return r.json()
@@ -46,7 +45,7 @@ async def inject(
         detail={"body": body},
     )
     async with httpx.AsyncClient(timeout=30.0) as client:
-        r = await client.post(f"{CHAOS_ENGINE_URL.rstrip('/')}/inject", json=body)
+        r = await client.post(f"{chaos_engine_url().rstrip('/')}/inject", json=body)
         try:
             payload = r.json()
         except Exception:  # noqa: BLE001

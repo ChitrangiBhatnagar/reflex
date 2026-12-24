@@ -20,6 +20,7 @@ def api_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setattr("app.main.ensure_incident_memory_collection", lambda: None)
     monkeypatch.setattr("app.main.get_graph", AsyncMock())
     monkeypatch.setattr("app.main.close_graph_resources", AsyncMock())
+    monkeypatch.setattr("app.grace.recover_awaiting_approval_timeouts", AsyncMock())
 
     from app.main import app
 

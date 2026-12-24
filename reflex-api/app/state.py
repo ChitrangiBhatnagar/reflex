@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal, Optional, TypedDict
+from typing import Any, Literal, TypedDict
 
 
 class ReflexState(TypedDict, total=False):
@@ -10,16 +10,16 @@ class ReflexState(TypedDict, total=False):
     raw_signals: list[dict[str, Any]]
     correlated_signals: list[dict[str, Any]]
     service_topology: dict[str, Any]
-    diagnosis: Optional[dict[str, Any]]
+    diagnosis: dict[str, Any] | None
     candidate_actions: list[dict[str, Any]]
     chosen_plan: list[dict[str, Any]]
-    approval_status: Optional[Literal["pending", "approved", "rejected", "auto_approved"]]
+    approval_status: Literal["pending", "approved", "rejected", "auto_approved"] | None
     execution_results: list[dict[str, Any]]
-    verification_result: Optional[dict[str, Any]]
+    verification_result: dict[str, Any] | None
     retries: int
     max_retries: int
     excluded_actions: list[str]
-    scenario_id: Optional[str]
-    pending_approval: Optional[dict[str, Any]]
+    scenario_id: str | None
+    pending_approval: dict[str, Any] | None
     incident_formed: bool
     status: str

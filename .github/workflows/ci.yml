@@ -24,7 +24,7 @@ jobs:
         run: pip install -r requirements-dev.txt
 
       - name: Ruff
-        run: ruff check app tests scripts
+        run: ruff check app evals tests scripts
 
       - name: Pytest (graph + unit; excludes eval_suite)
         run: pytest -v --tb=short -m "not eval_suite"

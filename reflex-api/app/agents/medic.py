@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID
@@ -12,16 +11,15 @@ from sqlalchemy import select, text
 
 from app.db.models import Action
 from app.db.session import SessionLocal, engine
-from app.events import set_incident_status, write_agent_event
+from app.events import redis_client, set_incident_status, write_agent_event
 from app.state import ReflexState
-
-CHAOS_ENGINE_URL = os.getenv("CHAOS_ENGINE_URL", "http://chaos-engine:8100")
+from app.topology import chaos_engine_url
 
 
 async def _remediate_via_chaos_engine(action_type: str, target: str) -> dict[str, Any]:
     async with httpx.AsyncClient(timeout=30.0) as client:
         r = await client.post(
-            f"{CHAOS_ENGINE_URL.rstrip('/')}/remediate",
+            f"{chaos_engine_url().rstrip('/')}/remediate",
             json={"action_type": action_type, "target_service": target},
         )
         try:
@@ -65,9 +63,7 @@ async def _kill_query() -> dict[str, Any]:
 
 
 async def _flush_cache() -> dict[str, Any]:
-    import redis.asyncio as redis
-
-    r = redis.from_url(os.getenv("REDIS_URL", "redis://redis:6379/0"), decode_responses=True)
+    r = redis_client()
     try:
         keys = []
         async for key in r.scan_iter("inventory:*"):

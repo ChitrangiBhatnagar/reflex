@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 from contextlib import asynccontextmanager
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 from fastapi import Depends, FastAPI
@@ -16,22 +18,12 @@ from app.db.init import init_db
 from app.graph import close_graph_resources, get_graph
 from app.memory import ensure_incident_memory_collection
 from app.routers import approvals, chaos, data, system
+from app.topology import mesh_reachability_targets
 from app.ws import router as ws_router
 
 logger = logging.getLogger(__name__)
 
-MESH_TARGETS: dict[str, str] = {
-    "gateway": os.getenv("GATEWAY_URL", "http://gateway:8000"),
-    "auth-svc": os.getenv("AUTH_SVC_URL", "http://auth-svc:8001"),
-    "catalog-svc": os.getenv("CATALOG_SVC_URL", "http://catalog-svc:8002"),
-    "orders-svc": os.getenv("ORDERS_SVC_URL", "http://orders-svc:8003"),
-    "payments-svc": os.getenv("PAYMENTS_SVC_URL", "http://payments-svc:8004"),
-    "inventory-svc": os.getenv("INVENTORY_SVC_URL", "http://inventory-svc:8005"),
-    "chaos-engine": os.getenv("CHAOS_ENGINE_URL", "http://chaos-engine:8100"),
-    "postgres": os.getenv("POSTGRES_HOST", "postgres:5432"),
-    "redis": os.getenv("REDIS_URL", "redis://redis:6379/0"),
-    "qdrant": os.getenv("QDRANT_URL", "http://qdrant:6333"),
-}
+MESH_TARGETS = mesh_reachability_targets()
 
 
 @asynccontextmanager
@@ -47,11 +39,15 @@ async def lifespan(_app: FastAPI):
             logger.exception("startup seed failed; API will continue without demo memory")
     # Warm LangGraph + checkpointer
     await get_graph()
+    from app.grace import recover_awaiting_approval_timeouts
+
+    await recover_awaiting_approval_timeouts()
     yield
     await close_graph_resources()
 
 
-app = FastAPI(title="Reflex API", version="0.5.0-phase5", lifespan=lifespan)
+app = FastAPI(title="Reflex API", version="0.6.0", lifespan=lifespan)
+
 
 def _cors_origins() -> list[str]:
     raw = os.getenv("REFLEX_CORS_ORIGINS", "http://127.0.0.1:3000,http://localhost:3000")
@@ -113,8 +109,6 @@ async def reachability(_auth=Depends(require_scope(SCOPE_READ))) -> dict[str, An
 
 
 async def _check_tcp(host: str, port: int) -> dict[str, Any]:
-    import asyncio
-
     try:
         _, writer = await asyncio.wait_for(asyncio.open_connection(host, port), timeout=3.0)
         writer.close()
@@ -125,9 +119,6 @@ async def _check_tcp(host: str, port: int) -> dict[str, Any]:
 
 
 async def _check_redis() -> dict[str, Any]:
-    import asyncio
-    from urllib.parse import urlparse
-
     url = os.getenv("REDIS_URL", "redis://redis:6379/0")
     parsed = urlparse(url)
     host = parsed.hostname or "redis"

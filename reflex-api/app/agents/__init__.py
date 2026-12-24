@@ -1,4 +1,8 @@
-"""Reflex agents package."""
+"""Reflex agents package.
+
+Prefer explicit imports (`from app.agents.sentinel import sentinel`) over
+`from app.agents import sentinel` so tests and tools avoid eager-loading every agent.
+"""
 
 from app.agents.archivist import archivist
 from app.agents.auditor import auditor

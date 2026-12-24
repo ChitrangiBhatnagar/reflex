@@ -1,10 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
+import {
+  filterUpstreamResponseHeaders,
+  isAllowedProxyPath,
+  normalizeProxyPath,
+} from "@/lib/proxyPolicy";
 
 const upstream = (process.env.REFLEX_API_URL || "http://127.0.0.1:8080").replace(/\/$/, "");
 const apiKey = process.env.REFLEX_API_KEY || "";
 
 async function proxy(req: NextRequest, segments: string[]): Promise<NextResponse> {
-  const path = segments.join("/");
+  const path = normalizeProxyPath(segments);
+  if (!isAllowedProxyPath(path)) {
+    return NextResponse.json({ detail: "proxy path not allowed" }, { status: 403 });
+  }
+
   const url = `${upstream}/${path}${req.nextUrl.search}`;
 
   const headers = new Headers();
@@ -27,9 +36,10 @@ async function proxy(req: NextRequest, segments: string[]): Promise<NextResponse
 
   const res = await fetch(url, init);
   const body = await res.arrayBuffer();
+  const outHeaders = filterUpstreamResponseHeaders(res.headers);
   return new NextResponse(body, {
     status: res.status,
-    headers: res.headers,
+    headers: outHeaders,
   });
 }
 

@@ -3,20 +3,25 @@
 from __future__ import annotations
 
 import asyncio
-import os
 
-import redis.asyncio as redis
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
-EVENTS_CHANNEL = os.getenv("REDIS_EVENTS_CHANNEL", "reflex:events")
+from app.auth import auth_disabled
+from app.events import EVENTS_CHANNEL, redis_client
+from app.ws_auth import verify_ws_token
 
 router = APIRouter(tags=["ws"])
 
 
 @router.websocket("/ws/events")
 async def ws_events(websocket: WebSocket) -> None:
+    if not auth_disabled():
+        token = websocket.query_params.get("token")
+        if not verify_ws_token(token):
+            await websocket.close(code=4401, reason="unauthorized")
+            return
     await websocket.accept()
-    r = redis.from_url(os.getenv("REDIS_URL", "redis://redis:6379/0"), decode_responses=True)
+    r = redis_client()
     pubsub = r.pubsub()
     await pubsub.subscribe(EVENTS_CHANNEL)
     try:

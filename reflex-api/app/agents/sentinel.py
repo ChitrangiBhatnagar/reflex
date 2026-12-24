@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from app.agents.helpers import probe_mesh_signals
+from app.db.session import SessionLocal
 from app.events import set_incident_status, write_agent_event
 from app.state import ReflexState
 
@@ -39,8 +40,6 @@ async def sentinel(state: ReflexState) -> dict[str, Any]:
         evidence={"sample": raw_signals[:3]},
     )
     if incident_id:
-        from app.db.session import SessionLocal
-
         async with SessionLocal() as session:
             await set_incident_status(session, incident_id, "correlating")
 

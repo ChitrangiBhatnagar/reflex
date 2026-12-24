@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import asyncio
 from typing import Any
+from uuid import UUID
 
+from app.db.models import Incident
+from app.db.session import SessionLocal
 from app.events import set_incident_status, write_agent_event
 from app.llm_client import chat_json_async, strip_llm_meta
 from app.memory import search_similar
@@ -102,11 +105,6 @@ async def pathologist(state: ReflexState) -> dict[str, Any]:
     )
 
     if incident_id:
-        from uuid import UUID
-
-        from app.db.models import Incident
-        from app.db.session import SessionLocal
-
         async with SessionLocal() as session:
             await set_incident_status(session, incident_id, "planning")
             inc = await session.get(Incident, UUID(str(incident_id)))

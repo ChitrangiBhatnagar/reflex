@@ -288,6 +288,48 @@ curl http://localhost:8080/health
 curl -H 'X-Reflex-Api-Key: reflex-local-sandbox' http://localhost:8080/reachability
 ```
 
+### Configure API keys (fresh clone)
+
+Reflex API auth is **enabled by default**. After `cp .env.example .env`, set secrets before mutating endpoints, chaos inject, or MCP will work.
+
+**Multi-key registry (recommended)** — in `.env` on the API service:
+
+```bash
+REFLEX_API_KEYS=console:replace-me-console-secret:read,approve,chaos,write;mcp:replace-me-mcp-secret:read,approve,chaos
+REFLEX_AUTH_DISABLED=false
+```
+
+Format: `key_id:secret:scope1,scope2` (semicolon-separated entries). Scopes: `read`, `approve`, `chaos`, `write`, `admin`.
+
+**Wire the Ops Console proxy** — same `.env` / Compose file for `reflex-web` (server-side only, never `NEXT_PUBLIC_*`):
+
+```bash
+REFLEX_API_KEY=replace-me-console-secret
+```
+
+Use the **secret** from the `console:` entry (not the `key_id`). The browser talks to `/api/reflex/*`; Next.js adds `X-Reflex-Api-Key` upstream.
+
+**Legacy single key** (tests or quick local setup):
+
+```bash
+REFLEX_API_KEY=replace-me-dev-secret
+REFLEX_API_KEY_SCOPES=read,approve,chaos,write,admin
+```
+
+**MCP (Cursor / Claude Desktop)** — set `REFLEX_API_KEY` in MCP env to a secret that includes the scopes you need (often `read,approve,chaos`).
+
+Optional: `REFLEX_WS_TOKEN_SECRET` signs short-lived WebSocket tokens (`/api/events/ws-token` → `/ws/events?token=…`). If unset, a derived secret from `REFLEX_API_KEYS` is used.
+
+Local-only bypass (not for shared hosts): `REFLEX_AUTH_DISABLED=true` on `reflex-api`.
+
+### Ops Console API proxy (local development)
+
+With `NEXT_PUBLIC_REFLEX_API_PROXY=true` (default in `.env.example`), the console does **not** embed an API key. Next.js forwards only the REST paths the UI uses and mints **short-lived WebSocket tokens** for the live feed (`/ws/events`).
+
+- Intended for **local Compose** (`localhost:3000` → `reflex-api` on the Docker network).
+- Before hosting the proxy on the public internet, add a **real login** (or another edge auth layer) in front of the console — the proxy is not a substitute for tenant authentication.
+- Hosted Vercel demo without a backend still runs in **browser demo mode**; do not point a public proxy at a production API without locking down origins and credentials.
+
 ---
 
 ## MCP (Cursor / Claude Desktop)
@@ -299,7 +341,7 @@ Reflex exposes a [Model Context Protocol](https://modelcontextprotocol.io) serve
 3. Copy or merge [`.cursor/mcp.json`](./.cursor/mcp.json) into your project or user MCP settings
 4. Set `REFLEX_API_KEY` in MCP env to a secret from `REFLEX_API_KEYS` in `.env` (auth is **on** by default).
 
-The Ops Console uses a Next.js server proxy (`REFLEX_API_KEY` on `reflex-web`, not in the browser). MCP sends the same header directly to `reflex-api`. For local-only bypass, set `REFLEX_AUTH_DISABLED=true` on the API (not recommended for shared hosts).
+The Ops Console uses the Next.js server proxy (`REFLEX_API_KEY` on `reflex-web`, not in the browser) and authenticated WebSockets via short-lived tokens. MCP sends the API key header directly to `reflex-api`. See **Configure API keys** above.
 
 | MCP tool | API scope | Notes |
 |----------|-----------|-------|

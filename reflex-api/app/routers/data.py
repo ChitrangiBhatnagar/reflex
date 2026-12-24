@@ -15,8 +15,22 @@ from app.audit import audit_event
 from app.db.models import ActionEffectiveness, AgentEvent, Incident
 from app.db.session import get_session
 from app.memory import collection_stats, search_similar
+from app.ws_auth import mint_ws_token
 
 router = APIRouter(prefix="/api", tags=["data"])
+
+
+def _incident_summary(incident: Incident) -> dict[str, Any]:
+    return {
+        "id": str(incident.id),
+        "status": incident.status,
+        "severity": incident.severity,
+        "affected_services": incident.affected_services,
+        "root_cause_signature": incident.root_cause_signature,
+        "scenario_id": incident.scenario_id,
+        "created_at": incident.created_at.isoformat() if incident.created_at else None,
+        "resolved_at": incident.resolved_at.isoformat() if incident.resolved_at else None,
+    }
 
 
 def _event_row(e: AgentEvent) -> dict[str, Any]:
@@ -51,19 +65,7 @@ async def list_incidents(
         rows = [r for r in rows if service in (r.affected_services or [])]
     return {
         "count": len(rows),
-        "incidents": [
-            {
-                "id": str(r.id),
-                "status": r.status,
-                "severity": r.severity,
-                "affected_services": r.affected_services,
-                "root_cause_signature": r.root_cause_signature,
-                "scenario_id": r.scenario_id,
-                "created_at": r.created_at.isoformat() if r.created_at else None,
-                "resolved_at": r.resolved_at.isoformat() if r.resolved_at else None,
-            }
-            for r in rows
-        ],
+        "incidents": [_incident_summary(r) for r in rows],
     }
 
 
@@ -157,6 +159,15 @@ async def recent_events(
     rows = (await session.execute(stmt)).scalars().all()
     events = [_event_row(e) for e in reversed(rows)]
     return {"count": len(events), "events": events}
+
+
+@router.get("/events/ws-token")
+async def events_ws_token(
+    auth: AuthContext = Depends(require_scope(SCOPE_READ)),
+) -> dict[str, str]:
+    """Mint a short-lived token for browser WebSocket connections (server-side proxy only)."""
+    token = mint_ws_token()
+    return {"token": token, "expires_in_seconds": "120"}
 
 
 @router.get("/learning/effectiveness")
