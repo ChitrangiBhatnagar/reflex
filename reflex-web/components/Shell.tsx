@@ -28,7 +28,6 @@ const NAV = [
 export function Shell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { connected } = useReflexEvents();
-  // Resolved after mount: demo mode depends on window.location, which the server can't see.
   const [demo, setDemo] = useState(false);
   useEffect(() => setDemo(isDemoMode()), []);
 

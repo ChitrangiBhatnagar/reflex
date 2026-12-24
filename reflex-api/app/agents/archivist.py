@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID
@@ -11,6 +12,8 @@ from app.db.session import SessionLocal
 from app.events import write_agent_event
 from app.memory import upsert_incident_memory
 from app.state import ReflexState
+
+logger = logging.getLogger(__name__)
 
 
 async def archivist(state: ReflexState) -> dict[str, Any]:
@@ -48,17 +51,21 @@ async def archivist(state: ReflexState) -> dict[str, Any]:
 
     action_taken = (state.get("chosen_plan") or [{}])[0].get("action_type", "unknown")
     embedding_text = f"{', '.join(affected)} :: {summary}"
-    memory = upsert_incident_memory(
-        incident_id=incident_id or "00000000-0000-0000-0000-000000000000",
-        embedding_text=embedding_text,
-        root_cause_signature=signature,
-        affected_services=affected,
-        action_taken=action_taken,
-        outcome=outcome,
-        severity=severity,
-        resolved_in_ms=resolved_in_ms,
-        created_at=created_at,
-    )
+    try:
+        memory = upsert_incident_memory(
+            incident_id=incident_id or "00000000-0000-0000-0000-000000000000",
+            embedding_text=embedding_text,
+            root_cause_signature=signature,
+            affected_services=affected,
+            action_taken=action_taken,
+            outcome=outcome,
+            severity=severity,
+            resolved_in_ms=resolved_in_ms,
+            created_at=created_at,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("archivist Qdrant upsert failed for incident %s", incident_id)
+        memory = {"error": str(exc), "incident_id": str(incident_id) if incident_id else None}
 
     await write_agent_event(
         incident_id=incident_id,

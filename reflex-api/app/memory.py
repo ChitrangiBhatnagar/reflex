@@ -21,6 +21,11 @@ def _qdrant_models():
     return qm
 
 
+def qdrant_point_id(incident_id: UUID | str) -> str:
+    """Qdrant point IDs must be an unsigned integer or UUID string, never a UUID object."""
+    return str(UUID(str(incident_id)))
+
+
 def qdrant_url() -> str:
     return os.getenv("QDRANT_URL", "http://qdrant:6333")
 
@@ -76,9 +81,9 @@ def upsert_incident_memory(
     ensure_incident_memory_collection(client)
     vector = embed_texts([embedding_text])[0]
     created = created_at or datetime.now(timezone.utc)
-    point_id = UUID(str(incident_id)) if not isinstance(incident_id, UUID) else incident_id
+    point_id = qdrant_point_id(incident_id)
     payload = {
-        "incident_id": str(point_id),
+        "incident_id": point_id,
         "embedding_text": embedding_text,
         "root_cause_signature": root_cause_signature,
         "affected_services": affected_services,

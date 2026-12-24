@@ -3,21 +3,25 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 from contextlib import asynccontextmanager
 from typing import Any
 from urllib.parse import urlparse
 
 import httpx
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.auth import SCOPE_READ, require_scope
 from app.db.init import init_db
 from app.graph import close_graph_resources, get_graph
 from app.memory import ensure_incident_memory_collection
 from app.routers import approvals, chaos, data, system
 from app.topology import mesh_reachability_targets
 from app.ws import router as ws_router
+
+logger = logging.getLogger(__name__)
 
 MESH_TARGETS = mesh_reachability_targets()
 
@@ -29,7 +33,10 @@ async def lifespan(_app: FastAPI):
     if os.getenv("SEED_ON_STARTUP", "true").lower() in {"1", "true", "yes"}:
         from scripts.seed import seed
 
-        await seed()
+        try:
+            await seed()
+        except Exception:  # noqa: BLE001
+            logger.exception("startup seed failed; API will continue without demo memory")
     # Warm LangGraph + checkpointer
     await get_graph()
     from app.grace import recover_awaiting_approval_timeouts
@@ -52,7 +59,7 @@ app.add_middleware(
     allow_origins=_cors_origins(),
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["*"],
+    allow_headers=["Authorization", "Content-Type", "X-Reflex-Api-Key"],
 )
 
 app.include_router(data.router)
@@ -68,7 +75,7 @@ def health() -> dict[str, str]:
 
 
 @app.get("/reachability")
-async def reachability() -> dict[str, Any]:
+async def reachability(_auth=Depends(require_scope(SCOPE_READ))) -> dict[str, Any]:
     results: dict[str, Any] = {}
 
     async with httpx.AsyncClient(timeout=3.0) as client:

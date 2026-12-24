@@ -267,10 +267,12 @@ Requires Docker Desktop (or equivalent) with Compose.
 ```bash
 git clone https://github.com/ChitrangiBhatnagar/reflex.git
 cd reflex
-cp .env.example .env
-# Add NVIDIA_API_KEY for Nemotron-backed agent reasoning (optional)
+# Optional: copy defaults and add NVIDIA_API_KEY for Nemotron-backed reasoning
+# cp .env.example .env
 docker compose up --build
 ```
+
+Compose starts without a copied `.env`. Local defaults include a sandbox API key (`reflex-local-sandbox`) so the console proxy can talk to the API. Copy `.env.example` when you want to override secrets, CORS, or the public WebSocket URL.
 
 | Service | URL |
 |---------|-----|
@@ -283,7 +285,7 @@ docker compose up --build
 
 ```bash
 curl http://localhost:8080/health
-curl http://localhost:8080/reachability
+curl -H 'X-Reflex-Api-Key: reflex-local-sandbox' http://localhost:8080/reachability
 ```
 
 ### Configure API keys (fresh clone)
@@ -360,11 +362,12 @@ Live demo: https://reflex-web-sand.vercel.app
 
 1. Import https://github.com/ChitrangiBhatnagar/reflex into [Vercel](https://vercel.com/new)
 2. Set **Root Directory** to `reflex-web`
-3. Deploy with no environment variables
+3. For a browser-only walkthrough, set `NEXT_PUBLIC_DEMO_MODE=true`
+4. For a live backend, leave demo mode off, set `REFLEX_API_URL` to the public API origin, set `REFLEX_API_KEY` to a key from `REFLEX_API_KEYS`, and set `REFLEX_PUBLIC_WS_URL` to the matching `wss://` URL
 
-With no `NEXT_PUBLIC_API_URL`, the console runs in **demo mode** on any non-localhost host: the mesh, chaos scenarios, the nine agents and the approval flow are simulated in the browser (`reflex-web/lib/demo.ts`), so visitors can run a full Game Day without Docker. The header shows a `demo` badge and a banner saying so.
+Demo mode is opt-in. With `NEXT_PUBLIC_DEMO_MODE=true`, the mesh, chaos scenarios, the nine agents and the approval flow are simulated in the browser (`reflex-web/lib/demo.ts`). The header shows a `demo` badge and a banner saying so.
 
-To point the hosted console at a real backend instead, set `NEXT_PUBLIC_API_URL` to the public `https://` URL of `reflex-api` and redeploy. `NEXT_PUBLIC_DEMO_MODE=true` or `false` forces the mode either way.
+The default hosted console uses the Next.js `/api/reflex` proxy, so the API key stays on the server. Direct browser calls can still use `NEXT_PUBLIC_API_URL` if you disable the proxy.
 
 ```bash
 cd reflex-web
@@ -435,13 +438,14 @@ Demo users: `demo` / `demo`, `alice` / `wonderland`.
 On API startup, tables are created, the Qdrant `incident_memory` collection is ensured, and a demo incident is seeded (set `SEED_ON_STARTUP=false` to skip).
 
 ```bash
+AUTH='X-Reflex-Api-Key: reflex-local-sandbox'
 curl -s http://localhost:8080/health
-curl -s http://localhost:8080/api/incidents
-curl -s http://localhost:8080/api/incidents/11111111-1111-1111-1111-111111111111
-curl -s http://localhost:8080/api/incidents/11111111-1111-1111-1111-111111111111/events
-curl -s http://localhost:8080/api/learning/effectiveness
-curl -s http://localhost:8080/api/memory/stats
-curl -s "http://localhost:8080/api/memory/similar?q=payments%20latency"
+curl -s -H "$AUTH" http://localhost:8080/api/incidents
+curl -s -H "$AUTH" http://localhost:8080/api/incidents/11111111-1111-1111-1111-111111111111
+curl -s -H "$AUTH" http://localhost:8080/api/incidents/11111111-1111-1111-1111-111111111111/events
+curl -s -H "$AUTH" http://localhost:8080/api/learning/effectiveness
+curl -s -H "$AUTH" http://localhost:8080/api/memory/stats
+curl -s -H "$AUTH" "http://localhost:8080/api/memory/similar?q=payments%20latency"
 ```
 
 Re-seed manually inside the API container:
@@ -453,23 +457,27 @@ docker compose exec reflex-api python -m scripts.seed
 ## Agent loop + approvals (Phases 4–5)
 
 ```bash
+AUTH='X-Reflex-Api-Key: reflex-local-sandbox'
 # Inject chaos and schedule an agent run
 curl -s -X POST http://localhost:8080/api/chaos/inject \
   -H 'content-type: application/json' \
+  -H "$AUTH" \
   -d '{"scenario_id":"connection_pool_exhaustion"}'
 
 # Or start a run without chaos
 curl -s -X POST http://localhost:8080/api/incidents/run \
   -H 'content-type: application/json' \
+  -H "$AUTH" \
   -d '{"affected_services":["orders-svc"],"severity":"high"}'
 
 # Watch incidents / reasoning
-curl -s http://localhost:8080/api/incidents
-curl -s http://localhost:8080/api/approvals/pending
+curl -s -H "$AUTH" http://localhost:8080/api/incidents
+curl -s -H "$AUTH" http://localhost:8080/api/approvals/pending
 
 # Approve a Tier-2/3 action (use action id from pending)
 curl -s -X POST http://localhost:8080/api/approvals/<action_id>/decide \
   -H 'content-type: application/json' \
+  -H "$AUTH" \
   -d '{"decision":"approved"}'
 
 # Live events (websocat / browser)
@@ -488,14 +496,15 @@ curl -s -X POST http://localhost:8080/api/approvals/<action_id>/decide \
 6. Check **Memory** map + history, then **Learning** effectiveness table.
 
 ```bash
-# Optional API-only smoke
-curl -s http://localhost:8080/api/system/graph | head
+# Optional API-only smoke (auth is on by default)
+curl -s -H 'X-Reflex-Api-Key: reflex-local-sandbox' http://localhost:8080/api/system/graph | head
 curl -s -X POST http://localhost:8080/api/chaos/inject \
   -H 'content-type: application/json' \
+  -H 'X-Reflex-Api-Key: reflex-local-sandbox' \
   -d '{"scenario_id":"bad_deploy"}'
 ```
 
-Frontend env: `NEXT_PUBLIC_API_URL` (default `http://localhost:8080`). Compose bakes this at image build time.
+Frontend env: Compose builds the console with the `/api/reflex` proxy enabled, so the browser does not need a baked-in `http://localhost:8080` API URL. Set `REFLEX_PUBLIC_WS_URL` (and `REFLEX_CORS_ORIGINS`) when the console is served from a public host.
 
 ## Status
 

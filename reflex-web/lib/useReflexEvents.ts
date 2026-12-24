@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { apiBase, usesReflexProxy, wsUrl } from "@/lib/api";
+import { apiBase, resolveWsUrl, usesReflexProxy } from "@/lib/api";
 import { isDemoMode, subscribeDemo } from "@/lib/demo";
 import type { WsEnvelope } from "@/lib/types";
 
@@ -26,7 +26,8 @@ export function useReflexEvents(onEvent?: (ev: WsEnvelope) => void) {
 
     const connect = async () => {
       if (closed) return;
-      let url = wsUrl();
+      let url = await resolveWsUrl();
+      if (closed) return;
       if (usesReflexProxy()) {
         try {
           const tokRes = await fetch(`${apiBase()}/api/events/ws-token`, { cache: "no-store" });
@@ -49,7 +50,7 @@ export function useReflexEvents(onEvent?: (ev: WsEnvelope) => void) {
       ws.onopen = () => setConnected(true);
       ws.onclose = () => {
         setConnected(false);
-        if (!closed) retry = setTimeout(connect, 2000);
+        if (!closed) retry = setTimeout(() => void connect(), 2000);
       };
       ws.onerror = () => ws?.close();
       ws.onmessage = (msg) => {
