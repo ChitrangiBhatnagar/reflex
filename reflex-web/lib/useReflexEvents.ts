@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { wsUrl } from "@/lib/api";
+import { apiBase, usesReflexProxy, wsUrl } from "@/lib/api";
 import { isDemoMode, subscribeDemo } from "@/lib/demo";
 import type { WsEnvelope } from "@/lib/types";
 
@@ -24,9 +24,28 @@ export function useReflexEvents(onEvent?: (ev: WsEnvelope) => void) {
     let closed = false;
     let retry: ReturnType<typeof setTimeout> | null = null;
 
-    const connect = () => {
+    const connect = async () => {
       if (closed) return;
-      ws = new WebSocket(wsUrl());
+      let url = wsUrl();
+      if (usesReflexProxy()) {
+        try {
+          const tokRes = await fetch(`${apiBase()}/api/events/ws-token`, { cache: "no-store" });
+          if (!tokRes.ok) {
+            if (!closed) retry = setTimeout(() => void connect(), 2000);
+            return;
+          }
+          const body = (await tokRes.json()) as { token?: string };
+          if (!body.token) {
+            if (!closed) retry = setTimeout(() => void connect(), 2000);
+            return;
+          }
+          url = `${url}?token=${encodeURIComponent(body.token)}`;
+        } catch {
+          if (!closed) retry = setTimeout(() => void connect(), 2000);
+          return;
+        }
+      }
+      ws = new WebSocket(url);
       ws.onopen = () => setConnected(true);
       ws.onclose = () => {
         setConnected(false);
@@ -44,7 +63,7 @@ export function useReflexEvents(onEvent?: (ev: WsEnvelope) => void) {
       };
     };
 
-    connect();
+    void connect();
     return () => {
       closed = true;
       if (retry) clearTimeout(retry);
