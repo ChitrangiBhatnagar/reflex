@@ -93,6 +93,58 @@ async def test_warden_failover_labeled_tier1_requires_interrupt_not_auto_approve
         await warden(state)
 
 
+@pytest.mark.asyncio
+async def test_warden_non_explicit_approved_decision_is_rejected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = MemoryStore()
+    _patch_warden_deps(monkeypatch, store)
+    incident_id = uuid4()
+    store.add_incident(
+        Incident(
+            id=incident_id,
+            status="planning",
+            severity="high",
+            affected_services=["catalog-svc"],
+            created_at=datetime.now(timezone.utc),
+        )
+    )
+    plan_step = {
+        "action_type": "rollback_deploy",
+        "target_service": "catalog-svc",
+        "params": {},
+        "risk_tier": 2,
+    }
+    store.absorb(
+        Action(
+            id=uuid4(),
+            incident_id=incident_id,
+            action_type="rollback_deploy",
+            target_service="catalog-svc",
+            params={},
+            risk_tier=2,
+            status="proposed",
+            is_chosen=True,
+        )
+    )
+
+    warden_mod = importlib.import_module("app.agents.warden")
+
+    def _resume_with_ambiguous(_payload: object) -> dict:
+        return {"decision": "pending", "via": "human"}
+
+    monkeypatch.setattr(warden_mod, "interrupt", _resume_with_ambiguous)
+
+    out = await warden(
+        {
+            "incident_id": str(incident_id),
+            "chosen_plan": [plan_step],
+        }
+    )
+    assert out["approval_status"] == "rejected"
+    assert out["status"] == "failed"
+
+
 def test_rejected_plan_does_not_increment_action_effectiveness(monkeypatch: pytest.MonkeyPatch) -> None:
     scenario = {
         **_scenario("bad_deploy"),

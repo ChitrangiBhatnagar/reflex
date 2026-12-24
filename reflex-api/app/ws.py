@@ -6,13 +6,20 @@ import asyncio
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
+from app.auth import auth_disabled
 from app.events import EVENTS_CHANNEL, redis_client
+from app.ws_auth import verify_ws_token
 
 router = APIRouter(tags=["ws"])
 
 
 @router.websocket("/ws/events")
 async def ws_events(websocket: WebSocket) -> None:
+    if not auth_disabled():
+        token = websocket.query_params.get("token")
+        if not verify_ws_token(token):
+            await websocket.close(code=4401, reason="unauthorized")
+            return
     await websocket.accept()
     r = redis_client()
     pubsub = r.pubsub()

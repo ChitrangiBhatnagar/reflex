@@ -15,6 +15,7 @@ from app.audit import audit_event
 from app.db.models import ActionEffectiveness, AgentEvent, Incident
 from app.db.session import get_session
 from app.memory import collection_stats, search_similar
+from app.ws_auth import mint_ws_token
 
 router = APIRouter(prefix="/api", tags=["data"])
 
@@ -158,6 +159,15 @@ async def recent_events(
     rows = (await session.execute(stmt)).scalars().all()
     events = [_event_row(e) for e in reversed(rows)]
     return {"count": len(events), "events": events}
+
+
+@router.get("/events/ws-token")
+async def events_ws_token(
+    auth: AuthContext = Depends(require_scope(SCOPE_READ)),
+) -> dict[str, str]:
+    """Mint a short-lived token for browser WebSocket connections (server-side proxy only)."""
+    token = mint_ws_token()
+    return {"token": token, "expires_in_seconds": "120"}
 
 
 @router.get("/learning/effectiveness")

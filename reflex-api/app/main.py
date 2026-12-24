@@ -32,6 +32,9 @@ async def lifespan(_app: FastAPI):
         await seed()
     # Warm LangGraph + checkpointer
     await get_graph()
+    from app.grace import recover_awaiting_approval_timeouts
+
+    await recover_awaiting_approval_timeouts()
     yield
     await close_graph_resources()
 

@@ -84,15 +84,15 @@ async def warden(state: ReflexState) -> dict[str, Any]:
             await publish_event("approval_pending", payload)
 
         decision_payload = interrupt(payload)
-        decision = "approved"
         via: str | None = None
+        raw_decision: object = None
         if isinstance(decision_payload, dict):
-            decision = decision_payload.get("decision", "approved")
+            raw_decision = decision_payload.get("decision")
             via = decision_payload.get("via")
         elif isinstance(decision_payload, str):
-            decision = decision_payload
+            raw_decision = decision_payload
 
-        approval_status = "approved" if decision == "approved" else "rejected"
+        approval_status = "approved" if raw_decision == "approved" else "rejected"
         approval_decision = approval_status
         decided_by = "human" if via != "approval_timeout" else "approval_timeout"
 
@@ -122,7 +122,7 @@ async def warden(state: ReflexState) -> dict[str, Any]:
             input_summary={"plan": plan},
             output={
                 "approval_status": approval_status,
-                "decision": decision,
+                "decision": raw_decision,
                 "via": via,
                 "approval_decision": approval_decision,
             },
