@@ -18,7 +18,8 @@ import { useReflexEvents } from "@/lib/useReflexEvents";
 const REPO_URL = "https://github.com/ChitrangiBhatnagar/reflex";
 
 const NAV = [
-  { href: "/", label: "Console", icon: PulseIcon },
+  { href: "/", label: "Overview", icon: PulseIcon },
+  { href: "/shop", label: "Shop", icon: PulseIcon },
   { href: "/chaos", label: "Chaos", icon: LightningIcon },
   { href: "/approvals", label: "Approvals", icon: ShieldCheckIcon },
   { href: "/memory", label: "Memory", icon: HardDrivesIcon },
@@ -33,17 +34,21 @@ export function Shell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-svh">
-      <header className="sticky top-0 z-40 border-b bg-background/80 backdrop-blur">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3">
-          <Link href="/" className="font-heading text-xl tracking-tight">
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-card focus:px-3 focus:py-2"
+      >
+        Skip to content
+      </a>
+      <header className="sticky top-0 z-40 border-b bg-background/85 backdrop-blur">
+        <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-2.5">
+          <Link href="/" className="font-heading shrink-0 text-lg tracking-tight">
             Reflex
           </Link>
-          <nav className="flex flex-wrap items-center gap-1">
+          <nav className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto">
             {NAV.map((item) => {
               const active =
-                item.href === "/"
-                  ? pathname === "/"
-                  : pathname.startsWith(item.href);
+                item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
               const Icon = item.icon;
               return (
                 <Button
@@ -52,7 +57,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
                   size="sm"
                   render={<Link href={item.href} />}
                 >
-                  <Icon data-icon="inline-start" />
+                  <Icon data-icon="inline-start" aria-hidden="true" />
                   {item.label}
                 </Button>
               );
@@ -60,47 +65,52 @@ export function Shell({ children }: { children: React.ReactNode }) {
           </nav>
           {demo ? (
             <Badge variant="outline" className="gap-1.5">
-              <span className="size-1.5 rounded-full bg-anomaly" />
-              demo
+              <span className="size-1.5 rounded-full bg-anomaly" aria-hidden="true" />
+              Demo
             </Badge>
           ) : (
-            <Badge variant={connected ? "outline" : "destructive"} className="gap-1.5">
+            <Badge
+              variant={connected ? "outline" : "destructive"}
+              className="gap-1.5"
+              aria-live="polite"
+            >
               <span
                 className={`size-1.5 rounded-full ${connected ? "bg-healthy" : "bg-critical"}`}
+                aria-hidden="true"
               />
-              {connected ? "live" : "offline"}
+              {connected ? "Live" : "Offline"}
             </Badge>
           )}
         </div>
         {demo && (
           <div className="border-t bg-anomaly/10">
-            <p className="mx-auto max-w-7xl px-4 py-2 text-xs text-muted-foreground">
-              <span className="font-medium text-foreground">Interactive demo.</span> The mesh,
-              chaos and agents are simulated in your browser, so nothing needs installing. Try{" "}
+            <p className="mx-auto max-w-6xl px-4 py-2 text-xs text-muted-foreground">
+              <span className="font-medium text-foreground">Browser demo.</span> Mesh and agents are
+              simulated here. Try{" "}
               <Link href="/chaos" className="text-primary underline-offset-4 hover:underline">
                 Chaos
               </Link>{" "}
-              → <span className="font-mono">Bad catalog deploy</span>, then approve the rollback
-              on{" "}
+              → Bad catalog deploy, then{" "}
               <Link href="/approvals" className="text-primary underline-offset-4 hover:underline">
                 Approvals
               </Link>
-              . The real system (LangGraph agents, FastAPI, Postgres, Qdrant) runs with Docker, see
-              the{" "}
+              . Docker run:{" "}
               <a
                 href={REPO_URL}
                 target="_blank"
                 rel="noreferrer"
                 className="text-primary underline-offset-4 hover:underline"
               >
-                GitHub repo
+                GitHub
               </a>
               .
             </p>
           </div>
         )}
       </header>
-      <main className="mx-auto max-w-7xl px-4 py-6">{children}</main>
+      <main id="main" className="mx-auto max-w-6xl scroll-mt-16 px-4 py-6">
+        {children}
+      </main>
     </div>
   );
 }

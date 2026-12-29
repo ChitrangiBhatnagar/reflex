@@ -15,7 +15,7 @@ investigate, approve a fix, and see the shop recover.
 | # | Criterion | Status |
 |---|-----------|--------|
 | 1 | `docker compose up --build` starts healthy; existing tests pass | met |
-| 2 | `/shop`: products, cart, checkout via real gateway/services; failures visible | missing |
+| 2 | `/shop`: products, cart, checkout via real gateway/services; failures visible | met |
 | 3 | `/system`: topology from real graph; green/red/amber; click for purpose/errors/logs | missing |
 | 4 | Incident view: plain-English per-agent timeline; LLM vs rule labels; highlight component | partial (Ops Console exists; copy still operator-oriented) |
 | 5 | `/demo`: shop + map + timeline; Break, Approve, Reset | missing |
@@ -63,6 +63,7 @@ investigate, approve a fix, and see the shop recover.
 
 - 2026-12-30: New visual-demo brief. Rewrote this file. Next: checkout `demo-ready`, restore healthy catalog, criterion 1.
 - 2026-12-30: On `demo-ready`. Rebuilt catalog from this branch (`GET /products` 200). All 14 compose services healthy. `pytest -m "not eval_suite"`: 59 passed, 1 skipped (venv + pytest-asyncio). API image now installs `requirements-dev.txt` so async tests run in-container. Criterion 1 met. Next: `/shop`.
+- 2026-12-30: `/shop` storefront proxies `/shop-api/*` to the real gateway. Browser: products from catalog, cart, checkout of Latency Mug returned Order confirmed. Next: `/system`.
 
 ## Known blockers
 
