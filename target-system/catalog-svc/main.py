@@ -22,6 +22,12 @@ PRODUCTS = [
     {"id": "sku-400", "name": "On-Call Hoodie", "price_cents": 5900, "category": "apparel"},
 ]
 
+
+def cheapest_price_cents(products: list[dict[str, Any]]) -> int:
+    if not products:
+        return 0
+    return min(int(product["price"]) for product in products)
+
 setup_otel(SERVICE_NAME)
 app = FastAPI(title=f"Reflex target: {SERVICE_NAME}")
 chaos = ChaosState(service_name=SERVICE_NAME)
@@ -42,7 +48,12 @@ def health() -> dict[str, Any]:
 
 @app.get("/products")
 def list_products() -> dict[str, Any]:
-    return {"products": PRODUCTS, "deploy_id": DEPLOY_ID, "count": len(PRODUCTS)}
+    return {
+        "products": PRODUCTS,
+        "deploy_id": DEPLOY_ID,
+        "count": len(PRODUCTS),
+        "cheapest_cents": cheapest_price_cents(PRODUCTS),
+    }
 
 
 @app.get("/products/{product_id}")
