@@ -10,7 +10,7 @@ Read this file at the start of every session. Update it after every step.
 |---|-----------|--------|
 | 1 | `docker compose up --build` starts with every service healthy | met |
 | 2 | `pytest -m "not eval_suite"` passes in reflex-api | met |
-| 3 | `scripts/demo_check.sh` runs `bad_deploy` (approve and reject) and one automatic fix against the live stack; confirms the right service was targeted and actually recovered | unmet |
+| 3 | `scripts/demo_check.sh` runs `bad_deploy` (approve and reject) and one automatic fix against the live stack; confirms the right service was targeted and actually recovered | met |
 | 4 | That script passes 3 times in a row from a clean start | unmet |
 | 5 | Web console shows the timeline and approval for both | unmet |
 | 6 | `DEMO.md` gives the exact start, demo and reset steps | unmet |
@@ -23,6 +23,8 @@ Read this file at the start of every session. Update it after every step.
 - 2026-12-29: Added Compose healthchecks for every service and a static wget in the otel-collector image. After `docker compose up --build`, all 14 services reported healthy. Criterion 1 met.
 - 2026-12-29: Criterion 2 first run: `pytest -m "not eval_suite"` reported 43 passed, 8 skipped. The 8 skips are async tests that pytest skipped because `pytest-asyncio` is missing from `.venv`. That is not a real pass. Installing `reflex-api/requirements-dev.txt` and rerunning.
 - 2026-12-29: Installed `pytest-asyncio` from `reflex-api/requirements-dev.txt`. Reran `pytest -m "not eval_suite"`: 51 passed, 1 deselected. Criterion 2 met. (Working tree still has uncommitted targeting tests; they are not required for this criterion.)
+- 2026-12-29: Live probe: `connection_pool_exhaustion` auto-resolved on `orders-svc` and cleared chaos. `bad_deploy` paused for approval targeting `catalog-svc`; reject left the fault in place; approve rolled back and recovered. Next: add `scripts/demo_check.sh` and run it.
+- 2026-12-29: Added `scripts/demo_check.sh`. First live run passed: reject left `catalog-svc` faulted, approve recovered `catalog-svc`, automatic `connection_pool_exhaustion` recovered `orders-svc`. Criterion 3 met. Next: three clean-start runs.
 
 ## Known blockers
 
