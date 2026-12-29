@@ -13,7 +13,7 @@ from app.auth import AuthContext, require_scope, SCOPE_CHAOS, SCOPE_READ
 from app.audit import audit_event
 from app.events import publish_event
 from app.runner import start_incident_graph
-from app.topology import chaos_engine_url
+from app.topology import chaos_engine_url, mesh_http_service_targets
 
 router = APIRouter(prefix="/api/chaos", tags=["chaos"])
 
@@ -82,3 +82,22 @@ async def inject(
 
     spawn_background(_delay_and_run(), name="chaos-agent-run")
     return {"ok": True, "chaos": payload, "agent_run": "scheduled"}
+
+
+@router.post("/clear")
+async def clear_faults(
+    auth: AuthContext = Depends(require_scope(SCOPE_CHAOS)),
+) -> dict[str, Any]:
+    env = os.getenv("REFLEX_ENV", "sandbox").lower()
+    if env == "production":
+        raise HTTPException(status_code=403, detail="chaos clear disabled in production")
+    results: dict[str, Any] = {}
+    async with httpx.AsyncClient(timeout=8.0) as client:
+        for service, base in mesh_http_service_targets().items():
+            try:
+                r = await client.post(f"{base.rstrip('/')}/__chaos__/clear")
+                results[service] = {"ok": r.status_code < 400, "status": r.status_code}
+            except Exception as exc:  # noqa: BLE001
+                results[service] = {"ok": False, "error": str(exc)}
+    await publish_event("chaos_cleared", {"results": results})
+    return {"ok": True, "results": results}
