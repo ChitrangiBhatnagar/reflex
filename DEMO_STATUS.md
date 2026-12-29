@@ -9,7 +9,7 @@ Read this file at the start of every session. Update it after every step.
 | # | Criterion | Status |
 |---|-----------|--------|
 | 1 | `docker compose up --build` starts with every service healthy | met |
-| 2 | `pytest -m "not eval_suite"` passes in reflex-api | unmet |
+| 2 | `pytest -m "not eval_suite"` passes in reflex-api | met |
 | 3 | `scripts/demo_check.sh` runs `bad_deploy` (approve and reject) and one automatic fix against the live stack; confirms the right service was targeted and actually recovered | unmet |
 | 4 | That script passes 3 times in a row from a clean start | unmet |
 | 5 | Web console shows the timeline and approval for both | unmet |
@@ -21,6 +21,8 @@ Read this file at the start of every session. Update it after every step.
 - 2026-12-29: Created branch `demo-ready` and this file. Working tree already had uncommitted targeting edits (`helpers.py`, `pathologist.py`, `strategist.py`, `chaos.py`, `test_plan_targeting.py`) and a local `docker-compose.override.yml` (host port 8000 busy). Those targeting edits are deferred until after criteria 1-6.
 - 2026-12-29: Criterion 1 probe: `docker compose up --build` started containers, but only gateway/postgres/qdrant/redis reported healthy. Root cause: remaining services had no Compose healthchecks; otel-collector image is distroless. Adding healthchecks next.
 - 2026-12-29: Added Compose healthchecks for every service and a static wget in the otel-collector image. After `docker compose up --build`, all 14 services reported healthy. Criterion 1 met.
+- 2026-12-29: Criterion 2 first run: `pytest -m "not eval_suite"` reported 43 passed, 8 skipped. The 8 skips are async tests that pytest skipped because `pytest-asyncio` is missing from `.venv`. That is not a real pass. Installing `reflex-api/requirements-dev.txt` and rerunning.
+- 2026-12-29: Installed `pytest-asyncio` from `reflex-api/requirements-dev.txt`. Reran `pytest -m "not eval_suite"`: 51 passed, 1 deselected. Criterion 2 met. (Working tree still has uncommitted targeting tests; they are not required for this criterion.)
 
 ## Known blockers
 
