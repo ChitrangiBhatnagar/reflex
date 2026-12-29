@@ -99,7 +99,7 @@ export default function DemoPage() {
       {message ? <p className="text-sm text-muted-foreground">{message}</p> : null}
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
         <div className="space-y-4">
-          <iframe title="Shop" src="/shop" className="h-[420px] w-full border border-border bg-background" />
+          <iframe title="Shop" src="/shop?embed=1" className="h-[420px] w-full border border-border bg-background" />
           <ArchitectureMap compact highlight={focus} />
         </div>
         <InvestigationTimeline events={events} />

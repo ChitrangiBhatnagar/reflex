@@ -64,7 +64,7 @@ investigate, approve a fix, and see the shop recover.
 - 2026-12-30: New visual-demo brief. Rewrote this file. Next: checkout `demo-ready`, restore healthy catalog, criterion 1.
 - 2026-12-30: On `demo-ready`. Rebuilt catalog from this branch (`GET /products` 200). All 14 compose services healthy. `pytest -m "not eval_suite"`: 59 passed, 1 skipped (venv + pytest-asyncio). API image now installs `requirements-dev.txt` so async tests run in-container. Criterion 1 met. Next: `/shop`.
 - 2026-12-30: `/shop` storefront proxies `/shop-api/*` to the real gateway. Browser: products from catalog, cart, checkout of Latency Mug returned Order confirmed. Next: `/system`.
-- 2026-12-30: `/system` labelled boxes from `/api/system/graph`; click loads purpose + docker logs. `/demo` three-pane with Break (bad_deploy), Approve, Reset (`POST /api/chaos/clear`). Incident page uses plain-English InvestigationTimeline with LLM vs Rules tags. Next: code-fix Break.
+- 2026-12-30: `/system` labelled boxes from `/api/system/graph`; click loads purpose + docker logs. `/demo` three-pane with Break (bad_deploy), Approve, Reset (`POST /api/chaos/clear`). Incident page uses plain-English InvestigationTimeline with LLM vs Rules tags. Shop iframe on `/demo` uses `?embed=1` to hide nested chrome. Next: code-fix Break.
 
 ## Known blockers
 

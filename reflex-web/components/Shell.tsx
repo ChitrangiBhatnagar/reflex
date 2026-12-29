@@ -32,7 +32,11 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { connected } = useReflexEvents();
   const [demo, setDemo] = useState(false);
+  const [embed, setEmbed] = useState(false);
   useEffect(() => setDemo(isDemoMode()), []);
+  useEffect(() => {
+    setEmbed(new URLSearchParams(window.location.search).has("embed"));
+  }, []);
 
   return (
     <div className="min-h-svh">
@@ -42,6 +46,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
       >
         Skip to content
       </a>
+      {embed ? null : (
       <header className="sticky top-0 z-40 border-b bg-background/85 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-2.5">
           <Link href="/" className="font-heading shrink-0 text-lg tracking-tight">
@@ -110,7 +115,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
           </div>
         )}
       </header>
-      <main id="main" className="mx-auto max-w-6xl scroll-mt-16 px-4 py-6">
+      )}
+      <main id="main" className={`mx-auto max-w-6xl scroll-mt-16 px-4 ${embed ? "py-3" : "py-6"}`}>
         {children}
       </main>
     </div>
