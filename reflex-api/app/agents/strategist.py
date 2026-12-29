@@ -7,7 +7,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import select, update
 
-from app.agents.helpers import action_library, pick_plan_for_signature
+from app.agents.helpers import action_library, pick_plan_for_signature, target_service_from_signature
 from app.db.models import Action, ActionEffectiveness
 from app.db.session import SessionLocal
 from app.events import set_incident_status, write_agent_event
@@ -21,6 +21,7 @@ async def strategist(state: ReflexState) -> dict[str, Any]:
     diagnosis = state.get("diagnosis") or {}
     excluded = list(state.get("excluded_actions") or [])
     signature = diagnosis.get("root_cause_signature") or "unknown"
+    diagnosed_service = diagnosis.get("service")
     affected = []
     if incident_id:
         from app.db.models import Incident
@@ -36,6 +37,11 @@ async def strategist(state: ReflexState) -> dict[str, Any]:
             if s.get("service")
         ]
         affected = list(dict.fromkeys(affected))
+    primary = target_service_from_signature(
+        signature, affected, diagnosed_service=diagnosed_service
+    )
+    # normalize_plan_steps falls back to affected[0]; keep the diagnosed service first.
+    affected = [primary] + [s for s in affected if s != primary]
 
     async with SessionLocal() as session:
         rows = (await session.execute(select(ActionEffectiveness))).scalars().all()
@@ -47,7 +53,13 @@ async def strategist(state: ReflexState) -> dict[str, Any]:
             for r in rows
         }
 
-    candidates, chosen = pick_plan_for_signature(signature, affected, effectiveness, excluded)
+    candidates, chosen = pick_plan_for_signature(
+        signature,
+        affected,
+        effectiveness,
+        excluded,
+        diagnosed_service=diagnosed_service,
+    )
     llm_raw = await chat_json_async(
         system="Pick an SRE remediation plan. Return JSON candidates + chosen_plan.",
         user=(

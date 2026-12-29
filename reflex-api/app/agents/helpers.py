@@ -9,7 +9,7 @@ from typing import Any
 
 import httpx
 
-from app.topology import ACTION_RISK_TIERS, mesh_http_service_targets
+from app.topology import ACTION_RISK_TIERS, SERVICE_TOPOLOGY, mesh_http_service_targets
 
 # In-process rolling baselines for Sentinel (process-local; fine for sandbox).
 _BASELINES: dict[str, list[float]] = {}
@@ -133,14 +133,41 @@ def action_library() -> list[dict[str, Any]]:
     ]
 
 
+def topology_service_ids() -> list[str]:
+    return [n["id"] for n in SERVICE_TOPOLOGY.get("nodes", []) if n.get("id")]
+
+
+def target_service_from_signature(
+    signature: str,
+    affected: list[str] | None = None,
+    diagnosed_service: str | None = None,
+) -> str:
+    """Prefer the diagnosed service over blast-radius order (often alphabetical)."""
+    allowed = set(topology_service_ids())
+    if diagnosed_service and diagnosed_service in allowed:
+        return diagnosed_service
+    sig = (signature or "").strip().lower()
+    for node_id in sorted(allowed, key=len, reverse=True):
+        token = node_id.replace("-", "_")
+        if sig == token or sig.startswith(f"{token}_"):
+            return node_id
+    for svc in affected or []:
+        if svc in allowed:
+            return svc
+    return "orders-svc"
+
+
 def pick_plan_for_signature(
     signature: str,
     affected: list[str],
     effectiveness: dict[tuple[str, str], dict[str, Any]],
     excluded: list[str],
+    diagnosed_service: str | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Heuristic strategist when LLM is offline — still uses effectiveness scores."""
-    primary = affected[0] if affected else "orders-svc"
+    primary = target_service_from_signature(
+        signature, affected, diagnosed_service=diagnosed_service
+    )
     preferred: list[str]
     if "pool" in signature or "db_" in signature:
         preferred = ["kill_query", "restart_service"]

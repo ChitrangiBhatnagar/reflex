@@ -14,7 +14,7 @@ Read this file at the start of every session. Update it after every step.
 | 4 | That script passes 3 times in a row from a clean start | met |
 | 5 | Web console shows the timeline and approval for both | met |
 | 6 | `DEMO.md` gives the exact start, demo and reset steps | met |
-| 7 | After 1-6: fix wrong-target failures in `pytest -m eval_suite` (`pick_plan_for_signature` in helpers.py), then rerun 2-4 | blocked until 1-6 |
+| 7 | After 1-6: fix wrong-target failures in `pytest -m eval_suite` (`pick_plan_for_signature` in helpers.py), then rerun 2-4 | met |
 
 ## Session log
 
@@ -29,6 +29,10 @@ Read this file at the start of every session. Update it after every step.
 - 2026-12-29: Clean starts 2/3 and 3/3 also passed. Criterion 4 met. Next: web console timeline and approval.
 - 2026-12-29: Browser check at http://127.0.0.1:3000: Console went **live**, Event Timeline filled, Approvals showed `bad_deploy` targeting `catalog-svc`. UI Approve resolved the incident and recovered catalog. UI Reject marked the incident failed and left the catalog fault. Automatic `connection_pool_exhaustion` incident showed the full timeline and `orders-svc`. Criterion 5 met.
 - 2026-12-29: Wrote `DEMO.md` with start, demo, and reset steps. Criterion 6 met. Next: eval_suite wrong-target failures.
+- 2026-12-29: Criteria 1-6 met. Reproducing `pytest -m eval_suite` on committed `pick_plan_for_signature` (`primary = affected[0]`).
+- 2026-12-29: Committed eval_suite failed: payments_latency_spike and misleading_log targeted `orders-svc` instead of `payments-svc`; cascading_failure targeted `auth-svc` instead of `redis`. Root cause: correlator stores blast radius alphabetically and strategist used `affected[0]`.
+- 2026-12-29: `pick_plan_for_signature` now targets the diagnosed service / signature topology node. `pytest -m eval_suite` passed. `pytest -m "not eval_suite"`: 51 passed. Next: rebuild live stack and rerun criteria 3-4.
+- 2026-12-29: After the targeting fix, three more clean-start `scripts/demo_check.sh` runs passed. Criteria 2-4 still hold. All done criteria met.
 
 ## Known blockers
 

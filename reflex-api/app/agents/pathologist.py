@@ -52,6 +52,7 @@ def _heuristic_diagnosis(signals: list[dict[str, Any]], similar: list[dict[str, 
     return {
         "root_cause": f"{service} {fault_type}",
         "root_cause_signature": signature,
+        "service": service,
         "confidence": 0.82 if faults else 0.7,
         "evidence": evidence,
         "alternatives": [
@@ -72,8 +73,8 @@ async def pathologist(state: ReflexState) -> dict[str, Any]:
     llm_raw = await chat_json_async(
         system=(
             "You are an SRE pathologist. Every diagnosis MUST cite evidence. "
-            "Return JSON with root_cause, root_cause_signature, confidence, evidence(list), "
-            "alternatives(list), summary."
+            "Return JSON with root_cause, root_cause_signature, service (the blamed topology "
+            "node id, e.g. payments-svc), confidence, evidence(list), alternatives(list), summary."
         ),
         user=f"signals={signals[:15]}\nsimilar={similar}\nReject ungrounded claims.",
         fallback=fallback,
@@ -87,6 +88,7 @@ async def pathologist(state: ReflexState) -> dict[str, Any]:
     diagnosis = {
         "root_cause": llm.get("root_cause"),
         "root_cause_signature": llm.get("root_cause_signature"),
+        "service": llm.get("service") or fallback.get("service"),
         "confidence": float(llm.get("confidence") or 0.7),
         "evidence": evidence,
         "alternatives": llm.get("alternatives") or [],
