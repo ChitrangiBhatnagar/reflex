@@ -11,7 +11,7 @@ Read this file at the start of every session. Update it after every step.
 | 1 | `docker compose up --build` starts with every service healthy | met |
 | 2 | `pytest -m "not eval_suite"` passes in reflex-api | met |
 | 3 | `scripts/demo_check.sh` runs `bad_deploy` (approve and reject) and one automatic fix against the live stack; confirms the right service was targeted and actually recovered | met |
-| 4 | That script passes 3 times in a row from a clean start | unmet |
+| 4 | That script passes 3 times in a row from a clean start | met |
 | 5 | Web console shows the timeline and approval for both | unmet |
 | 6 | `DEMO.md` gives the exact start, demo and reset steps | unmet |
 | 7 | After 1-6: fix wrong-target failures in `pytest -m eval_suite` (`pick_plan_for_signature` in helpers.py), then rerun 2-4 | blocked until 1-6 |
@@ -25,6 +25,8 @@ Read this file at the start of every session. Update it after every step.
 - 2026-12-29: Installed `pytest-asyncio` from `reflex-api/requirements-dev.txt`. Reran `pytest -m "not eval_suite"`: 51 passed, 1 deselected. Criterion 2 met. (Working tree still has uncommitted targeting tests; they are not required for this criterion.)
 - 2026-12-29: Live probe: `connection_pool_exhaustion` auto-resolved on `orders-svc` and cleared chaos. `bad_deploy` paused for approval targeting `catalog-svc`; reject left the fault in place; approve rolled back and recovered. Next: add `scripts/demo_check.sh` and run it.
 - 2026-12-29: Added `scripts/demo_check.sh`. First live run passed: reject left `catalog-svc` faulted, approve recovered `catalog-svc`, automatic `connection_pool_exhaustion` recovered `orders-svc`. Criterion 3 met. Next: three clean-start runs.
+- 2026-12-29: Clean start 1/3 (`docker compose down`, `up --build`, wait healthy, `scripts/demo_check.sh`) passed.
+- 2026-12-29: Clean starts 2/3 and 3/3 also passed. Criterion 4 met. Next: web console timeline and approval.
 
 ## Known blockers
 
