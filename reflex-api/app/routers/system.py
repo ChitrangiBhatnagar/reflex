@@ -50,6 +50,39 @@ async def system_graph(
     return {"topology": SERVICE_TOPOLOGY, "health": health, "ts": time.time()}
 
 
+_PURPOSE = {
+    "gateway": "Front door. The shop and other clients call here; it forwards to auth, catalog, and orders.",
+    "auth-svc": "Issues and checks login tokens for checkout.",
+    "catalog-svc": "Product list and prices. The shop grid is this service.",
+    "orders-svc": "Creates orders: reserve inventory, charge payments, save the order.",
+    "payments-svc": "Charges and refunds. Checkout says Payment failed when this errors.",
+    "inventory-svc": "Stock reservations so two checkouts cannot take the same unit.",
+    "postgres": "Order-adjacent data plane (reachability assumed unless the probe fails).",
+    "redis": "Sessions, order records, and cache used by several services.",
+}
+
+
+@router.get("/services/{service_id}")
+async def service_detail(
+    service_id: str,
+    auth: AuthContext = Depends(require_scope(SCOPE_READ)),
+) -> dict[str, Any]:
+    from app.code_context import _container_logs
+
+    graph = await system_graph(auth)
+    health = (graph.get("health") or {}).get(service_id) or {}
+    logs = ""
+    if service_id not in {"postgres", "redis"}:
+        logs = _container_logs(service_id, tail=50)
+    return {
+        "id": service_id,
+        "purpose": _PURPOSE.get(service_id, "Mesh node."),
+        "health": health,
+        "logs": logs[-4000:],
+        "ts": time.time(),
+    }
+
+
 @router.get("/metrics/{service}")
 async def service_metrics(
     service: str,

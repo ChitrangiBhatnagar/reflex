@@ -19,7 +19,9 @@ const REPO_URL = "https://github.com/ChitrangiBhatnagar/reflex";
 
 const NAV = [
   { href: "/", label: "Overview", icon: PulseIcon },
+  { href: "/demo", label: "Demo", icon: LightningIcon },
   { href: "/shop", label: "Shop", icon: PulseIcon },
+  { href: "/system", label: "System", icon: HardDrivesIcon },
   { href: "/chaos", label: "Chaos", icon: LightningIcon },
   { href: "/approvals", label: "Approvals", icon: ShieldCheckIcon },
   { href: "/memory", label: "Memory", icon: HardDrivesIcon },

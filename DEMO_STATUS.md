@@ -16,9 +16,9 @@ investigate, approve a fix, and see the shop recover.
 |---|-----------|--------|
 | 1 | `docker compose up --build` starts healthy; existing tests pass | met |
 | 2 | `/shop`: products, cart, checkout via real gateway/services; failures visible | met |
-| 3 | `/system`: topology from real graph; green/red/amber; click for purpose/errors/logs | missing |
-| 4 | Incident view: plain-English per-agent timeline; LLM vs rule labels; highlight component | partial (Ops Console exists; copy still operator-oriented) |
-| 5 | `/demo`: shop + map + timeline; Break, Approve, Reset | missing |
+| 3 | `/system`: topology from real graph; green/red/amber; click for purpose/errors/logs | met |
+| 4 | Incident view: plain-English per-agent timeline; LLM vs rule labels; highlight component | met |
+| 5 | `/demo`: shop + map + timeline; Break, Approve, Reset | met (Break currently injects `bad_deploy` chaos; code-fix Break is criterion 6) |
 | 6 | Code-fix: Break real bug → detect from HTTP/logs → patch+tests → review → GitHub PR vs demo branch; stop before merge | slice code exists uncommitted; live 3× PR not proven |
 | 7 | `DEMO.md` start / click / say / reset; what-when-where-how-why per component | stale (chaos-console walkthrough only) |
 | Done | Whole flow 3× in a real browser with screenshots; stop at open PR | missing |
@@ -64,6 +64,7 @@ investigate, approve a fix, and see the shop recover.
 - 2026-12-30: New visual-demo brief. Rewrote this file. Next: checkout `demo-ready`, restore healthy catalog, criterion 1.
 - 2026-12-30: On `demo-ready`. Rebuilt catalog from this branch (`GET /products` 200). All 14 compose services healthy. `pytest -m "not eval_suite"`: 59 passed, 1 skipped (venv + pytest-asyncio). API image now installs `requirements-dev.txt` so async tests run in-container. Criterion 1 met. Next: `/shop`.
 - 2026-12-30: `/shop` storefront proxies `/shop-api/*` to the real gateway. Browser: products from catalog, cart, checkout of Latency Mug returned Order confirmed. Next: `/system`.
+- 2026-12-30: `/system` labelled boxes from `/api/system/graph`; click loads purpose + docker logs. `/demo` three-pane with Break (bad_deploy), Approve, Reset (`POST /api/chaos/clear`). Incident page uses plain-English InvestigationTimeline with LLM vs Rules tags. Next: code-fix Break.
 
 ## Known blockers
 
