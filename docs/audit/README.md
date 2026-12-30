@@ -26,5 +26,6 @@ This audit treats README and PLANNING claims as hypotheses. Conclusions below ar
 | [15_INTERVIEW_PREPARATION.md](./15_INTERVIEW_PREPARATION.md) | Phase 14 interview pack |
 | [16_IMPLEMENTATION_BACKLOG.md](./16_IMPLEMENTATION_BACKLOG.md) | Actionable backlog |
 | [17_AUDIT_COVERAGE_AND_LIMITATIONS.md](./17_AUDIT_COVERAGE_AND_LIMITATIONS.md) | Coverage, failed checks, confidence |
+| [18_LIVE_HONEST_BASELINE.md](./18_LIVE_HONEST_BASELINE.md) | Live mesh scores after answer-leakage removal |
 
 **Related existing docs (not overwritten):** [../AUDIT.md](../AUDIT.md) (2026-12-17 Phase 0 claims audit), [../../README.md](../../README.md), [../../PLANNING.md](../../PLANNING.md), [../../DEMO.md](../../DEMO.md), [../../DEMO_STATUS.md](../../DEMO_STATUS.md).

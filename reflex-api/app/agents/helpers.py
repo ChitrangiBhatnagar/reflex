@@ -11,9 +11,43 @@ import httpx
 
 from app.topology import ACTION_RISK_TIERS, SERVICE_TOPOLOGY, mesh_http_service_targets, service_base_url
 
-# Business HTTP paths probed for real errors (not /health, not chaos status).
+# Business HTTP probes. Chaos middleware skips /health, so these paths are
+# the honest place to observe latency, 5xx, and malformed bodies.
+# expected statuses are the healthy responses for each probe.
+MESH_TRAFFIC_PROBES: dict[str, dict[str, Any]] = {
+    "gateway": {"method": "GET", "path": "/api/mesh", "ok_statuses": {200}, "require_json": True},
+    "auth-svc": {
+        "method": "POST",
+        "path": "/login",
+        "json": {"username": "demo", "password": "demo"},
+        "ok_statuses": {200},
+        "require_json": True,
+    },
+    "catalog-svc": {
+        "method": "GET",
+        "path": "/products",
+        "ok_statuses": {200},
+        "require_json": True,
+        "samples": 10,
+    },
+    "orders-svc": {
+        "method": "GET",
+        "path": "/ready",
+        "ok_statuses": {200},
+        "require_json": True,
+    },
+    "payments-svc": {
+        "method": "GET",
+        "path": "/ready",
+        "ok_statuses": {200},
+        "require_json": True,
+    },
+    "inventory-svc": {"method": "GET", "path": "/stock", "ok_statuses": {200}, "require_json": True},
+}
+
+# Back-compat for detect scan: catalog listing is the code-bug path.
 MESH_TRAFFIC_PATHS: dict[str, str] = {
-    "catalog-svc": "/products",
+    service: str(spec["path"]) for service, spec in MESH_TRAFFIC_PROBES.items()
 }
 
 # In-process rolling baselines for Sentinel (process-local; fine for sandbox).
@@ -37,55 +71,93 @@ def update_baseline(service: str, metric: str, value: float, window: int = 20) -
     return mean, z
 
 
-async def fetch_service_health_and_chaos(
+async def fetch_service_health(
     client: httpx.AsyncClient, base: str
-) -> tuple[int, bool, dict[str, Any], list[dict[str, Any]]]:
-    """GET /health and /__chaos__/status for one mesh service base URL."""
+) -> tuple[int, bool, dict[str, Any]]:
+    """GET /health for one mesh service. Does not consult chaos status."""
     status_code = 0
     ok = False
     body: dict[str, Any] = {}
-    chaos_faults: list[dict[str, Any]] = []
     try:
         r = await client.get(f"{base.rstrip('/')}/health")
         status_code = r.status_code
         ok = r.status_code == 200
         if r.headers.get("content-type", "").startswith("application/json"):
-            body = r.json()
-        try:
-            c = await client.get(f"{base.rstrip('/')}/__chaos__/status")
-            if c.status_code == 200:
-                chaos_faults = c.json().get("active_faults") or []
-        except Exception:  # noqa: BLE001
-            pass
+            try:
+                parsed = r.json()
+                if isinstance(parsed, dict):
+                    body = parsed
+            except Exception:  # noqa: BLE001
+                ok = False
     except Exception:  # noqa: BLE001
         ok = False
+    return status_code, ok, body
+
+
+async def fetch_service_health_and_chaos(
+    client: httpx.AsyncClient, base: str
+) -> tuple[int, bool, dict[str, Any], list[dict[str, Any]]]:
+    """Operator/system view: health plus chaos status. Agents must not use this."""
+    status_code, ok, body = await fetch_service_health(client, base)
+    chaos_faults: list[dict[str, Any]] = []
+    try:
+        c = await client.get(f"{base.rstrip('/')}/__chaos__/status")
+        if c.status_code == 200:
+            chaos_faults = c.json().get("active_faults") or []
+    except Exception:  # noqa: BLE001
+        pass
     return status_code, ok, body, chaos_faults
 
 
+def _json_ok(response: httpx.Response) -> bool:
+    try:
+        response.json()
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+async def probe_redis_signal(detected_at: str) -> dict[str, Any]:
+    """PING Redis. A crash shows up here without reading chaos status."""
+    from app.events import redis_client
+
+    ok = False
+    start = time.perf_counter()
+    try:
+        client = redis_client()
+        try:
+            ok = bool(await client.ping())
+        finally:
+            await client.aclose()
+    except Exception:  # noqa: BLE001
+        ok = False
+    latency_ms = (time.perf_counter() - start) * 1000
+    value = 1.0 if ok else 0.0
+    baseline, z = update_baseline("redis", "up", value)
+    return {
+        "service": "redis",
+        "metric": "up",
+        "value": value,
+        "baseline": baseline,
+        "z_score": z,
+        "ok": ok,
+        "status_code": 200 if ok else 0,
+        "latency_ms": latency_ms,
+        "source": "redis",
+        "detected_at": detected_at,
+    }
+
+
 async def probe_mesh_signals() -> list[dict[str, Any]]:
-    """Collect lightweight health/latency signals from the mesh + chaos status."""
+    """Collect health, business HTTP, and Redis signals. Chaos status is not used."""
     targets = mesh_http_service_targets()
     signals: list[dict[str, Any]] = []
     detected_at = datetime.now(timezone.utc).isoformat()
-    async with httpx.AsyncClient(timeout=3.0) as client:
+    async with httpx.AsyncClient(timeout=8.0) as client:
         for service, base in targets.items():
             start = time.perf_counter()
-            status_code, ok, _body, chaos_faults = await fetch_service_health_and_chaos(client, base)
+            status_code, ok, _body = await fetch_service_health(client, base)
             latency_ms = (time.perf_counter() - start) * 1000
-
-            # Artificial boost when chaos latency/error is active so Sentinel trips.
-            for fault in chaos_faults:
-                if fault.get("fault_type") == "latency":
-                    latency_ms += float((fault.get("params") or {}).get("latency_ms", 1000))
-                if fault.get("fault_type") == "error_rate":
-                    ok = False
-                if fault.get("fault_type") == "db_pool_exhaustion":
-                    latency_ms += 2500
-                if fault.get("fault_type") == "memory_leak":
-                    latency_ms += 400
-                if fault.get("fault_type") == "malformed_response":
-                    ok = False
-
             error_rate = 0.0 if ok else 1.0
             for metric, value in (
                 ("http_server_duration_ms", latency_ms),
@@ -101,13 +173,14 @@ async def probe_mesh_signals() -> list[dict[str, Any]]:
                         "z_score": z,
                         "ok": ok,
                         "status_code": status_code,
-                        "chaos_faults": chaos_faults,
+                        "latency_ms": latency_ms,
                         "source": "health",
                         "detected_at": detected_at,
                     }
                 )
             traffic = await probe_service_traffic(client, service, base, detected_at)
             signals.extend(traffic)
+    signals.append(await probe_redis_signal(detected_at))
     return signals
 
 
@@ -118,40 +191,90 @@ async def probe_service_traffic(
     detected_at: str,
 ) -> list[dict[str, Any]]:
     """Hit a real business endpoint. Chaos status is not consulted."""
-    path = MESH_TRAFFIC_PATHS.get(service)
-    if not path:
+    spec = MESH_TRAFFIC_PROBES.get(service)
+    if not spec:
         return []
-    status_code = 0
-    ok = False
-    excerpt = ""
-    start = time.perf_counter()
-    try:
-        r = await client.get(f"{base.rstrip('/')}{path}")
-        status_code = r.status_code
-        ok = r.status_code < 400
-        excerpt = (r.text or "")[:400]
-    except Exception as exc:  # noqa: BLE001
-        excerpt = str(exc)[:400]
+    path = str(spec["path"])
+    method = str(spec.get("method") or "GET").upper()
+    ok_statuses = set(spec.get("ok_statuses") or {200})
+    require_json = bool(spec.get("require_json"))
+    samples = max(1, int(spec.get("samples") or 1))
+    payload = spec.get("json")
+
+    worst_ok = True
+    worst_status = 0
+    worst_excerpt = ""
+    malformed = False
+    max_latency = 0.0
+    for _ in range(samples):
+        status_code = 0
         ok = False
-    latency_ms = (time.perf_counter() - start) * 1000
-    value = 0.0 if ok else 1.0
-    baseline, z = update_baseline(service, "http_traffic_error", value)
+        excerpt = ""
+        start = time.perf_counter()
+        try:
+            url = f"{base.rstrip('/')}{path}"
+            if method == "POST":
+                r = await client.post(url, json=payload or {})
+            else:
+                r = await client.get(url)
+            status_code = r.status_code
+            excerpt = (r.text or "")[:400]
+            json_ok = _json_ok(r) if require_json else True
+            if require_json and status_code < 500 and not json_ok:
+                malformed = True
+                ok = False
+            else:
+                ok = status_code in ok_statuses and json_ok
+        except Exception as exc:  # noqa: BLE001
+            excerpt = str(exc)[:400]
+            ok = False
+        latency_ms = (time.perf_counter() - start) * 1000
+        max_latency = max(max_latency, latency_ms)
+        if (not ok) or worst_status == 0:
+            worst_ok = ok if worst_status == 0 else (worst_ok and ok)
+            worst_status = status_code or worst_status
+            worst_excerpt = excerpt or worst_excerpt
+        if not ok:
+            worst_ok = False
+            worst_status = status_code
+            worst_excerpt = excerpt
+
+    error_value = 0.0 if worst_ok else 1.0
+    err_baseline, err_z = update_baseline(service, "http_traffic_error", error_value)
+    lat_baseline, lat_z = update_baseline(service, "http_traffic_duration_ms", max_latency)
+    slow = max_latency >= 1000
+    traffic_ok = worst_ok and not slow
     return [
         {
             "service": service,
             "metric": "http_traffic_error",
-            "value": value,
-            "baseline": baseline,
-            "z_score": z,
-            "ok": ok,
-            "status_code": status_code,
+            "value": error_value,
+            "baseline": err_baseline,
+            "z_score": err_z,
+            "ok": worst_ok,
+            "status_code": worst_status,
             "path": path,
-            "body_excerpt": excerpt,
-            "latency_ms": latency_ms,
-            "chaos_faults": [],
+            "body_excerpt": worst_excerpt,
+            "latency_ms": max_latency,
+            "malformed": malformed,
             "source": "http",
             "detected_at": detected_at,
-        }
+        },
+        {
+            "service": service,
+            "metric": "http_traffic_duration_ms",
+            "value": max_latency,
+            "baseline": lat_baseline,
+            "z_score": lat_z,
+            "ok": traffic_ok,
+            "status_code": worst_status,
+            "path": path,
+            "body_excerpt": worst_excerpt,
+            "latency_ms": max_latency,
+            "malformed": malformed,
+            "source": "http",
+            "detected_at": detected_at,
+        },
     ]
 
 
@@ -159,13 +282,19 @@ async def probe_http_error_signals() -> list[dict[str, Any]]:
     """Only real business-HTTP failures. Ignores chaos status."""
     detected_at = datetime.now(timezone.utc).isoformat()
     out: list[dict[str, Any]] = []
-    async with httpx.AsyncClient(timeout=3.0) as client:
-        for service, path in MESH_TRAFFIC_PATHS.items():
+    async with httpx.AsyncClient(timeout=8.0) as client:
+        for service in MESH_TRAFFIC_PROBES:
             base = service_base_url(service)
             if not base:
                 continue
             rows = await probe_service_traffic(client, service, base, detected_at)
-            out.extend([s for s in rows if s.get("ok") is False])
+            out.extend(
+                [
+                    s
+                    for s in rows
+                    if s.get("metric") == "http_traffic_error" and s.get("ok") is False
+                ]
+            )
     return out
 
 

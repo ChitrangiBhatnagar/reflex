@@ -36,6 +36,65 @@ def parse_diff_paths(diff: str) -> list[str]:
     return list(dict.fromkeys(paths))
 
 
+def diff_from_replacements(replacements: list[dict[str, Any]]) -> str:
+    """Build an applyable unified diff from exact file replacements. Does not invent edits."""
+    if not replacements:
+        raise ValueError("no replacements")
+    root = repo_root()
+    tmp = Path(tempfile.mkdtemp(prefix="reflex-repl-"))
+    try:
+        subprocess.run(["git", "init", "-q"], cwd=str(tmp), check=True, capture_output=True)
+        subprocess.run(
+            ["git", "config", "core.fileMode", "false"],
+            cwd=str(tmp),
+            check=False,
+            capture_output=True,
+        )
+        paths: list[str] = []
+        for item in replacements:
+            rel = _assert_safe_path(str(item.get("path") or ""))
+            old = str(item.get("old") or item.get("search") or "")
+            new = str(item.get("new") or item.get("replace") or "")
+            if not old:
+                raise ValueError(f"replacement for {rel} is missing old/search text")
+            src = root / rel
+            if not src.is_file():
+                raise ValueError(f"missing file {rel}")
+            text = src.read_text(encoding="utf-8")
+            if old not in text:
+                raise ValueError(f"search text not found in {rel}")
+            dest = tmp / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_text(text, encoding="utf-8")
+            paths.append(rel)
+        subprocess.run(["git", "add", "-A"], cwd=str(tmp), check=True, capture_output=True)
+        subprocess.run(
+            ["git", "-c", "user.name=reflex", "-c", "user.email=reflex@local", "commit", "-qm", "seed"],
+            cwd=str(tmp),
+            check=True,
+            capture_output=True,
+        )
+        for item in replacements:
+            rel = _assert_safe_path(str(item.get("path") or ""))
+            old = str(item.get("old") or item.get("search") or "")
+            new = str(item.get("new") or item.get("replace") or "")
+            dest = tmp / rel
+            dest.write_text(dest.read_text(encoding="utf-8").replace(old, new, 1), encoding="utf-8")
+        proc = subprocess.run(
+            ["git", "diff", "--", *paths],
+            cwd=str(tmp),
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        diff = proc.stdout or ""
+        if not diff.strip():
+            raise ValueError("replacements produced an empty diff")
+        return diff
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def apply_unified_diff(diff: str, *, dest: Path) -> None:
     if not (diff or "").strip():
         raise ValueError("empty diff")

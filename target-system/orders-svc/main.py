@@ -41,6 +41,14 @@ def health() -> dict[str, Any]:
     return {"status": "ok", "service": SERVICE_NAME, "phase": PHASE}
 
 
+@app.get("/ready")
+async def ready() -> dict[str, Any]:
+    """Business-path probe. Chaos middleware applies here; /health is skipped."""
+    r = get_redis()
+    await r.ping()
+    return {"status": "ready", "service": SERVICE_NAME}
+
+
 async def _user_id_from_auth(authorization: str | None) -> str:
     if not authorization:
         raise HTTPException(status_code=401, detail="authorization required")

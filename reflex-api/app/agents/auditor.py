@@ -32,11 +32,13 @@ async def auditor(state: ReflexState) -> dict[str, Any]:
     pr_url = next((r.get("pr_url") for r in results if r.get("pr_url")), None)
 
     signals = await probe_mesh_signals()
-    focus = [s for s in signals if not affected or s.get("service") in affected]
+    known = [svc for svc in affected if svc and svc != "unknown"]
+    focus = [s for s in signals if not known or s.get("service") in known]
     still = []
     for s in focus:
         z = abs(float(s.get("z_score") or 0))
-        if (s.get("ok") is False) or z >= 2.5 or s.get("chaos_faults"):
+        slow = float(s.get("latency_ms") or 0) >= 1000
+        if (s.get("ok") is False) or z >= 2.5 or slow or s.get("malformed"):
             still.append(s.get("service"))
     still_anomalous = sorted(set(still))
     if code_patch:

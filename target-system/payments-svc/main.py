@@ -40,6 +40,12 @@ def health() -> dict[str, Any]:
     return {"status": "ok", "service": SERVICE_NAME, "phase": PHASE}
 
 
+@app.get("/ready")
+def ready() -> dict[str, Any]:
+    """Business-path probe. Chaos middleware applies here; /health is skipped."""
+    return {"status": "ready", "service": SERVICE_NAME}
+
+
 @app.post("/charge")
 async def charge(body: ChargeRequest) -> dict[str, Any]:
     payment_id = f"pay_{uuid.uuid4().hex[:12]}"

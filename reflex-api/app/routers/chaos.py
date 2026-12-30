@@ -56,25 +56,12 @@ async def inject(
     await publish_event("chaos_injected", {"request": body, "result": payload})
 
     scenario_id = body.get("scenario_id")
-    affected = []
-    if scenario_id == "payments_latency_spike":
-        affected = ["payments-svc", "orders-svc"]
-    elif scenario_id == "silent_leak":
-        affected = ["inventory-svc"]
-    elif scenario_id == "connection_pool_exhaustion":
-        affected = ["orders-svc"]
-    elif scenario_id == "bad_deploy":
-        affected = ["catalog-svc"]
-    elif scenario_id == "cascading_failure":
-        affected = ["redis", "auth-svc", "orders-svc", "inventory-svc"]
-    elif body.get("service"):
-        affected = [body["service"]]
 
     async def _delay_and_run() -> None:
-        await asyncio.sleep(1.0)
+        await asyncio.sleep(2.0)
         await start_incident_graph(
             scenario_id=scenario_id,
-            affected_services=affected or ["unknown"],
+            affected_services=["unknown"],
             severity="high",
         )
 

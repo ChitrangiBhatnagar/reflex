@@ -39,9 +39,18 @@ async def correlator(state: ReflexState) -> dict[str, Any]:
     llm, llm_meta = strip_llm_meta(dict(llm_raw))
 
     correlated = raw
-    formed = bool(llm.get("incident_formed", True))
+    # Sentinel already observed anomalies. The LLM may describe blast radius,
+    # but it cannot dismiss those signals and skip diagnosis.
+    formed = bool(raw)
     blast = llm.get("blast_radius") or services
+    if formed and not blast:
+        blast = services
     reasoning = llm.get("reasoning") or fallback["reasoning"]
+    if formed and llm.get("incident_formed") is False:
+        reasoning = (
+            f"{reasoning} Kept the incident open because Sentinel reported "
+            f"{len(raw)} anomalous signal(s)."
+        )
 
     await write_agent_event(
         incident_id=incident_id,

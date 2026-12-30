@@ -1,0 +1,14 @@
+{
+  "runs_per_scenario": 3,
+  "notes": {
+    "bad_deploy_run_2": "Poll timed out in diagnosing; later reached awaiting_approval with catalog_svc_malformed_response and resolved after approval.",
+    "first_bad_deploy_pass": "3 catalog samples missed the 20% malformed fault; not counted."
+  },
+  "totals": {
+    "payments_latency_spike": {"detected": 3, "correct_rca": 3, "recovered": 3, "n": 3},
+    "silent_leak": {"detected": 0, "correct_rca": 0, "recovered": 0, "n": 3},
+    "connection_pool_exhaustion": {"detected": 0, "correct_rca": 0, "recovered": 0, "n": 3},
+    "bad_deploy": {"detected": 3, "correct_rca": 3, "recovered": 3, "n": 3},
+    "cascading_failure": {"detected": 0, "correct_rca": 0, "recovered": 0, "n": 3}
+  }
+}

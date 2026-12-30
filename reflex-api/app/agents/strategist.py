@@ -9,7 +9,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import select, update
 
 from app.agents.helpers import action_library, pick_plan_for_signature, target_service_from_signature
-from app.code_patch import evaluate_patch
+from app.code_patch import diff_from_replacements, evaluate_patch
 from app.db.models import Action, ActionEffectiveness
 from app.db.session import SessionLocal
 from app.events import set_incident_status, write_agent_event
@@ -96,9 +96,11 @@ async def strategist(state: ReflexState) -> dict[str, Any]:
         patch_system = (
             "You write a unified git diff that makes the given service tests pass "
             "and stops HTTP 5xx on the failing path. Return JSON with keys "
-            "summary and diff_lines (an array of diff lines, not a raw multiline "
-            "string). Diff must be applyable with `git apply -p1`. "
+            "summary, diff_lines (an array of diff lines), and replacements "
+            "(array of {path, old, new} exact source edits). "
+            "Diff must be applyable with `git apply -p1`. "
             "Paths must start with target-system/. Only touch the files provided. "
+            "Use the logs and failing tests to choose the edit. "
             "Do not claim tests passed."
         )
         patch_user = (
@@ -113,7 +115,7 @@ async def strategist(state: ReflexState) -> dict[str, Any]:
         llm_patch: dict[str, Any] = {}
         patch_meta: dict[str, Any] = {}
         diff = ""
-        for _attempt in range(2):
+        for _attempt in range(4):
             llm_patch_raw = await chat_json_async(
                 system=patch_system,
                 user=patch_user,
@@ -133,7 +135,23 @@ async def strategist(state: ReflexState) -> dict[str, Any]:
                 diff = "\n".join(str(part) for part in raw_diff)
             else:
                 diff = str(raw_diff)
+            replacements = llm_patch.get("replacements") or llm_patch.get("edits") or []
+            if (not str(diff).strip()) and isinstance(replacements, list) and replacements:
+                try:
+                    diff = await asyncio.to_thread(diff_from_replacements, replacements)
+                except Exception as exc:  # noqa: BLE001
+                    diff = ""
+                    llm_patch["replacement_error"] = str(exc)
             patch_eval = await asyncio.to_thread(evaluate_patch, primary, diff)
+            if (not patch_eval.get("ok")) and isinstance(replacements, list) and replacements:
+                try:
+                    alt = await asyncio.to_thread(diff_from_replacements, replacements)
+                    alt_eval = await asyncio.to_thread(evaluate_patch, primary, alt)
+                    if alt_eval.get("ok") or not str(diff).strip():
+                        diff = alt
+                        patch_eval = alt_eval
+                except Exception:  # noqa: BLE001
+                    pass
             if patch_eval.get("ok"):
                 break
             patch_user += (

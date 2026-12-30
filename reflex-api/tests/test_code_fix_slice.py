@@ -101,11 +101,6 @@ def test_evaluate_patch_uses_real_pytest() -> None:
         pytest.skip("catalog helper missing")
     broken = original.replace(GOOD, BAD, 1)
     rel = "target-system/catalog-svc/main.py"
-    diff = (
-        f"--- a/{rel}\n"
-        f"+++ b/{rel}\n"
-        "@@ -1,1 +1,1 @@\n"
-    )
     # Build a real reverse diff via git in evaluate_patch's copy: seed copy is GOOD
     # from the workspace. A patch that introduces BAD should fail tests.
     bad_diff = subprocess_diff(original, broken, rel)

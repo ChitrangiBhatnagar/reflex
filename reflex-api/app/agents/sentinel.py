@@ -16,16 +16,17 @@ async def sentinel(state: ReflexState) -> dict[str, Any]:
     probed = await probe_mesh_signals()
     combined = list(seeded) + probed
 
-    # Flag anomalies: HTTP business errors, |z| >= 2.5, health failure, or chaos.
+    # Flag anomalies from observed health, traffic, Redis, and z-score. No chaos status.
     anomalies = []
     for s in combined:
         z = abs(float(s.get("z_score") or 0))
         http_fail = s.get("source") == "http" and s.get("ok") is False
-        if http_fail or z >= 2.5 or s.get("ok") is False or s.get("chaos_faults"):
-            anomalies.append(s)
+        slow = float(s.get("latency_ms") or 0) >= 1000
+        malformed = bool(s.get("malformed"))
+        if http_fail or z >= 2.5 or s.get("ok") is False or slow or malformed:
+            anomalies.append({k: v for k, v in s.items() if k != "chaos_faults"})
 
-    # Keep strongest anomalies; if none, keep top latency outliers anyway for demo continuity.
-    raw_signals = anomalies or sorted(combined, key=lambda x: abs(float(x.get("z_score") or 0)), reverse=True)[:4]
+    raw_signals = anomalies
 
     await write_agent_event(
         incident_id=incident_id,
@@ -35,7 +36,7 @@ async def sentinel(state: ReflexState) -> dict[str, Any]:
         output={"anomaly_count": len(anomalies), "raw_signals": raw_signals[:10]},
         reasoning=(
             f"Detected {len(anomalies)} anomalous signals using rolling z-score, "
-            "health probes, and real HTTP traffic (not chaos status)."
+            "health probes, business HTTP, and Redis ping."
         ),
         confidence=0.9 if anomalies else 0.55,
         evidence={

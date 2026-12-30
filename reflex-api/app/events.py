@@ -26,8 +26,14 @@ async def publish_event(event_type: str, payload: dict[str, Any]) -> None:
     r = redis_client()
     try:
         await r.publish(EVENTS_CHANNEL, message)
+    except Exception:  # noqa: BLE001
+        # Redis crash is a mesh fault under test; do not fail the incident loop.
+        pass
     finally:
-        await r.aclose()
+        try:
+            await r.aclose()
+        except Exception:  # noqa: BLE001
+            pass
 
 
 async def set_incident_status(session: AsyncSession, incident_id: str | UUID, status: str) -> None:
