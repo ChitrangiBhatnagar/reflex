@@ -64,7 +64,7 @@ PRODUCTS = [
 def cheapest_price_cents(products: list[dict[str, Any]]) -> int:
     if not products:
         return 0
-    return min(int(p["price_cents"]) for p in products)
+    return min(int(p["price"]) for p in products)
 
 setup_otel(SERVICE_NAME)
 app = FastAPI(title=f"Reflex target: {SERVICE_NAME}")
