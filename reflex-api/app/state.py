@@ -23,3 +23,5 @@ class ReflexState(TypedDict, total=False):
     pending_approval: dict[str, Any] | None
     incident_formed: bool
     status: str
+    code_context: dict[str, Any]
+    patch_eval: dict[str, Any]

@@ -9,7 +9,12 @@ from typing import Any
 
 import httpx
 
-from app.topology import ACTION_RISK_TIERS, SERVICE_TOPOLOGY, mesh_http_service_targets
+from app.topology import ACTION_RISK_TIERS, SERVICE_TOPOLOGY, mesh_http_service_targets, service_base_url
+
+# Business HTTP paths probed for real errors (not /health, not chaos status).
+MESH_TRAFFIC_PATHS: dict[str, str] = {
+    "catalog-svc": "/products",
+}
 
 # In-process rolling baselines for Sentinel (process-local; fine for sandbox).
 _BASELINES: dict[str, list[float]] = {}
@@ -97,10 +102,71 @@ async def probe_mesh_signals() -> list[dict[str, Any]]:
                         "ok": ok,
                         "status_code": status_code,
                         "chaos_faults": chaos_faults,
+                        "source": "health",
                         "detected_at": detected_at,
                     }
                 )
+            traffic = await probe_service_traffic(client, service, base, detected_at)
+            signals.extend(traffic)
     return signals
+
+
+async def probe_service_traffic(
+    client: httpx.AsyncClient,
+    service: str,
+    base: str,
+    detected_at: str,
+) -> list[dict[str, Any]]:
+    """Hit a real business endpoint. Chaos status is not consulted."""
+    path = MESH_TRAFFIC_PATHS.get(service)
+    if not path:
+        return []
+    status_code = 0
+    ok = False
+    excerpt = ""
+    start = time.perf_counter()
+    try:
+        r = await client.get(f"{base.rstrip('/')}{path}")
+        status_code = r.status_code
+        ok = r.status_code < 400
+        excerpt = (r.text or "")[:400]
+    except Exception as exc:  # noqa: BLE001
+        excerpt = str(exc)[:400]
+        ok = False
+    latency_ms = (time.perf_counter() - start) * 1000
+    value = 0.0 if ok else 1.0
+    baseline, z = update_baseline(service, "http_traffic_error", value)
+    return [
+        {
+            "service": service,
+            "metric": "http_traffic_error",
+            "value": value,
+            "baseline": baseline,
+            "z_score": z,
+            "ok": ok,
+            "status_code": status_code,
+            "path": path,
+            "body_excerpt": excerpt,
+            "latency_ms": latency_ms,
+            "chaos_faults": [],
+            "source": "http",
+            "detected_at": detected_at,
+        }
+    ]
+
+
+async def probe_http_error_signals() -> list[dict[str, Any]]:
+    """Only real business-HTTP failures. Ignores chaos status."""
+    detected_at = datetime.now(timezone.utc).isoformat()
+    out: list[dict[str, Any]] = []
+    async with httpx.AsyncClient(timeout=3.0) as client:
+        for service, path in MESH_TRAFFIC_PATHS.items():
+            base = service_base_url(service)
+            if not base:
+                continue
+            rows = await probe_service_traffic(client, service, base, detected_at)
+            out.extend([s for s in rows if s.get("ok") is False])
+    return out
 
 
 def action_library() -> list[dict[str, Any]]:
@@ -129,6 +195,11 @@ def action_library() -> list[dict[str, Any]]:
             "action_type": "failover",
             "risk_tier": ACTION_RISK_TIERS["failover"],
             "description": "Fail over a data dependency (high risk)",
+        },
+        {
+            "action_type": "apply_code_patch",
+            "risk_tier": ACTION_RISK_TIERS["apply_code_patch"],
+            "description": "Propose a source patch, run tests, and open a GitHub PR after approval",
         },
     ]
 
@@ -169,7 +240,9 @@ def pick_plan_for_signature(
         signature, affected, diagnosed_service=diagnosed_service
     )
     preferred: list[str]
-    if "pool" in signature or "db_" in signature:
+    if "http_error" in signature or "code_bug" in signature:
+        preferred = ["apply_code_patch"]
+    elif "pool" in signature or "db_" in signature:
         preferred = ["kill_query", "restart_service"]
     elif "deploy" in signature or "malformed" in signature or "catalog" in signature:
         preferred = ["rollback_deploy", "restart_service"]

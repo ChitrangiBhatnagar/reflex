@@ -13,6 +13,7 @@ from app.db.models import Action
 from app.db.session import SessionLocal, engine
 from app.events import redis_client, set_incident_status, write_agent_event
 from app.state import ReflexState
+from app.github_pr import open_fix_pr
 from app.topology import chaos_engine_url
 
 
@@ -93,6 +94,43 @@ async def _failover(target: str) -> dict[str, Any]:
     }
 
 
+async def _apply_code_patch(
+    *,
+    incident_id: str | None,
+    target: str,
+    params: dict[str, Any],
+) -> dict[str, Any]:
+    test = params.get("test") or {}
+    if not params.get("patch_ok") or not test.get("ok"):
+        return {
+            "action": "apply_code_patch",
+            "target": target,
+            "ok": False,
+            "error": "patch tests did not pass; not opening a PR",
+            "test": test,
+        }
+    branch = f"reflex/fix-{(incident_id or 'incident')[:8]}"
+    result = open_fix_pr(
+        incident_id=str(incident_id or ""),
+        service=target,
+        diff=str(params.get("diff") or ""),
+        test=test,
+        branch=branch,
+        title=str(params.get("pr_title") or "") or None,
+        body=str(params.get("pr_body") or "") or None,
+    )
+    return {
+        "action": "apply_code_patch",
+        "target": target,
+        "ok": bool(result.get("ok")),
+        "branch": result.get("branch"),
+        "pr_url": result.get("pr_url"),
+        "base": result.get("base"),
+        "error": result.get("error"),
+        "test": test,
+    }
+
+
 async def medic(state: ReflexState) -> dict[str, Any]:
     incident_id = state.get("incident_id")
     if state.get("approval_status") == "rejected":
@@ -122,6 +160,12 @@ async def medic(state: ReflexState) -> dict[str, Any]:
             result = await _rollback_deploy(target)
         elif action_type == "failover":
             result = await _failover(target)
+        elif action_type == "apply_code_patch":
+            result = await _apply_code_patch(
+                incident_id=str(incident_id) if incident_id else None,
+                target=target,
+                params=step.get("params") or {},
+            )
         else:
             result = {"action": action_type, "ok": False, "error": "unknown action"}
         result["target_service"] = target
@@ -162,8 +206,20 @@ async def medic(state: ReflexState) -> dict[str, Any]:
         step_type="action",
         input_summary={"plan": plan},
         output={"execution_results": results},
-        reasoning=f"Executed {len(results)} remediation action(s) against the sandbox mesh.",
+        reasoning=(
+            next(
+                (
+                    f"Opened PR {r.get('pr_url')} on {r.get('branch')} (base {r.get('base')})."
+                    for r in results
+                    if r.get("pr_url")
+                ),
+                f"Executed {len(results)} remediation action(s).",
+            )
+        ),
         confidence=0.85,
-        evidence={"results": results},
+        evidence={
+            "results": results,
+            "pr_url": next((r.get("pr_url") for r in results if r.get("pr_url")), None),
+        },
     )
     return {"execution_results": results, "status": "verifying"}

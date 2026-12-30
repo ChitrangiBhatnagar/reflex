@@ -7,7 +7,7 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from "@/components/ui/accordion";
-import { Badge } from "@/components/ui/badge";
+import { firstSentence, formatClock, labelAgent, labelStep } from "@/lib/labels";
 import type { AgentEvent } from "@/lib/types";
 
 export function ReasoningViewer({ events }: { events: AgentEvent[] }) {
@@ -20,37 +20,52 @@ export function ReasoningViewer({ events }: { events: AgentEvent[] }) {
   );
 
   if (!sorted.length) {
-    return <p className="text-sm text-muted-foreground">No agent events yet for this incident.</p>;
+    return <p className="text-sm text-muted-foreground">Agents have not reported on this yet.</p>;
   }
 
   return (
-    <Accordion defaultValue={[sorted[0]?.id]} className="bg-card">
-      {sorted.map((ev) => (
-        <AccordionItem key={ev.id} value={ev.id}>
-          <AccordionTrigger className="hover:no-underline">
-            <div className="flex min-w-0 flex-1 flex-col items-start gap-1 pr-4">
-              <div className="flex w-full items-center justify-between gap-2">
-                <span className="font-heading text-sm text-healthy">{ev.agent_name}</span>
-                <Badge variant="outline" className="font-mono text-[10px]">
-                  {ev.step_type}
-                </Badge>
-              </div>
-              <p className="font-mono text-xs leading-relaxed text-muted-foreground">
-                {ev.reasoning || "(no reasoning)"}
+    <ol className="space-y-3">
+      {sorted.map((ev) => {
+        const hasDetail = ev.evidence != null || ev.output != null || ev.confidence != null;
+        return (
+          <li key={ev.id} className="border-l-2 border-healthy/40 pl-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <p className="text-sm">
+                <span className="font-medium text-healthy">{labelAgent(ev.agent_name)}</span>
+                <span className="text-muted-foreground"> · {labelStep(ev.step_type)}</span>
               </p>
+              <time className="text-[11px] tabular-nums text-muted-foreground">
+                {formatClock(ev.created_at)}
+              </time>
             </div>
-          </AccordionTrigger>
-          <AccordionContent>
-            <pre className="overflow-x-auto rounded-xl bg-background p-2 font-mono text-[11px] text-muted-foreground">
-              {JSON.stringify(
-                { confidence: ev.confidence, evidence: ev.evidence, output: ev.output },
-                null,
-                2,
-              )}
-            </pre>
-          </AccordionContent>
-        </AccordionItem>
-      ))}
-    </Accordion>
+            {ev.reasoning || hasDetail ? (
+              <Accordion className="mt-1 border-0 bg-transparent">
+                <AccordionItem value={ev.id} className="border-0">
+                  <AccordionTrigger className="p-0 text-xs text-muted-foreground hover:no-underline">
+                    Note
+                  </AccordionTrigger>
+                  <AccordionContent>
+                    {ev.reasoning ? (
+                      <p className="mb-2 text-sm text-pretty text-muted-foreground">
+                        {firstSentence(ev.reasoning, 280)}
+                      </p>
+                    ) : null}
+                    {hasDetail ? (
+                      <pre className="overflow-x-auto rounded-xl bg-background p-2 font-mono text-[11px] text-muted-foreground">
+                        {JSON.stringify(
+                          { confidence: ev.confidence, evidence: ev.evidence, output: ev.output },
+                          null,
+                          2,
+                        )}
+                      </pre>
+                    ) : null}
+                  </AccordionContent>
+                </AccordionItem>
+              </Accordion>
+            ) : null}
+          </li>
+        );
+      })}
+    </ol>
   );
 }

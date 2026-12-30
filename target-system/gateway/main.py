@@ -6,7 +6,7 @@ import os
 from typing import Any
 
 import httpx
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
@@ -19,6 +19,7 @@ PHASE = 1
 AUTH_URL = os.getenv("AUTH_SVC_URL", "http://auth-svc:8001")
 CATALOG_URL = os.getenv("CATALOG_SVC_URL", "http://catalog-svc:8002")
 ORDERS_URL = os.getenv("ORDERS_SVC_URL", "http://orders-svc:8003")
+INVENTORY_URL = os.getenv("INVENTORY_SVC_URL", "http://inventory-svc:8005")
 
 setup_otel(SERVICE_NAME)
 app = FastAPI(title=f"Reflex target: {SERVICE_NAME}")
@@ -69,9 +70,12 @@ async def login(body: LoginBody) -> Any:
 
 
 @app.get("/api/products")
-async def products() -> Any:
+async def products(request: Request) -> Any:
     async with httpx.AsyncClient(timeout=5.0) as client:
-        r = await client.get(f"{CATALOG_URL.rstrip('/')}/products")
+        r = await client.get(
+            f"{CATALOG_URL.rstrip('/')}/products",
+            params=dict(request.query_params),
+        )
         return JSONResponse(status_code=r.status_code, content=r.json())
 
 
@@ -79,6 +83,28 @@ async def products() -> Any:
 async def product(product_id: str) -> Any:
     async with httpx.AsyncClient(timeout=5.0) as client:
         r = await client.get(f"{CATALOG_URL.rstrip('/')}/products/{product_id}")
+        return JSONResponse(status_code=r.status_code, content=r.json())
+
+
+@app.get("/api/stock")
+async def stock() -> Any:
+    async with httpx.AsyncClient(timeout=5.0) as client:
+        r = await client.get(f"{INVENTORY_URL.rstrip('/')}/stock")
+        return JSONResponse(status_code=r.status_code, content=r.json())
+
+
+@app.get("/api/stock/{product_id}")
+async def stock_one(product_id: str) -> Any:
+    async with httpx.AsyncClient(timeout=5.0) as client:
+        r = await client.get(f"{INVENTORY_URL.rstrip('/')}/stock/{product_id}")
+        return JSONResponse(status_code=r.status_code, content=r.json())
+
+
+@app.get("/api/orders")
+async def list_orders(authorization: str | None = Header(default=None)) -> Any:
+    headers = {"Authorization": authorization} if authorization else {}
+    async with httpx.AsyncClient(timeout=8.0) as client:
+        r = await client.get(f"{ORDERS_URL.rstrip('/')}/orders", headers=headers)
         return JSONResponse(status_code=r.status_code, content=r.json())
 
 

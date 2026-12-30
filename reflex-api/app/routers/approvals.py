@@ -74,6 +74,7 @@ async def pending_approvals(
                         "risk_tier": a.risk_tier,
                         "predicted_effectiveness": a.predicted_effectiveness,
                         "status": a.status,
+                        "params": a.params or {},
                     }
                     for a in chosen
                 ],

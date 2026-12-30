@@ -70,11 +70,11 @@ async def chat_json_async(system: str, user: str, *, fallback: dict[str, Any]) -
 
 
 def _nemotron_json(system: str, user: str, *, api_key: str) -> dict[str, Any]:
-    """Call NVIDIA Nemotron 3 Nano via the OpenAI-compatible NIM endpoint."""
+    """Call NVIDIA Nemotron via the OpenAI-compatible NIM endpoint."""
     from openai import OpenAI
 
     base_url = os.getenv("NVIDIA_BASE_URL", "https://integrate.api.nvidia.com/v1").rstrip("/")
-    model = os.getenv("LLM_MODEL", "nvidia/nemotron-3-nano-30b-a3b")
+    model = os.getenv("LLM_MODEL", "nvidia/nemotron-3.5-lightning-30b-a3b")
     client = OpenAI(api_key=api_key, base_url=base_url)
 
     json_system = (
@@ -99,6 +99,9 @@ def _nemotron_json(system: str, user: str, *, api_key: str) -> dict[str, Any]:
         parsed = extract_json_object(content)
         if parsed:
             return parsed
+        diff = extract_unified_diff(content)
+        if diff:
+            return {"diff": diff, "summary": "extracted from model text"}
         raise
 
 
@@ -125,4 +128,19 @@ def extract_json_object(text: str) -> dict[str, Any]:
     match = re.search(r"\{.*\}", text, re.DOTALL)
     if not match:
         return {}
-    return json.loads(match.group(0))
+    try:
+        parsed = json.loads(match.group(0))
+    except json.JSONDecodeError:
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
+def extract_unified_diff(text: str) -> str:
+    fence = re.search(r"```(?:diff|patch)?\s*\n(.*?)```", text, re.DOTALL)
+    if fence:
+        return fence.group(1).strip()
+    for marker in ("diff --git ", "--- a/"):
+        idx = text.find(marker)
+        if idx >= 0:
+            return text[idx:].strip()
+    return ""

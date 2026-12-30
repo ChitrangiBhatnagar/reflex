@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { MemoryMap } from "@/components/MemoryMap";
+import { PageHeader } from "@/components/PageHeader";
 import { StatusBadge } from "@/components/status";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -21,6 +22,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { apiGet } from "@/lib/api";
+import { incidentTitle, labelScenario, labelService, labelServices, labelStatus } from "@/lib/labels";
 import type { IncidentSummary } from "@/lib/types";
 
 const STATUSES = [
@@ -68,43 +70,42 @@ export default function MemoryPage() {
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="font-heading text-3xl tracking-tight">Memory</h1>
-        <p className="text-sm text-muted-foreground">
-          Institutional memory from Qdrant plus recoverable incident history.
-        </p>
-      </div>
+      <PageHeader title="Memory">Past incidents Reflex can recall when something similar happens.</PageHeader>
 
       <MemoryMap />
 
       <Card>
         <CardHeader>
-          <CardTitle>Recovery History</CardTitle>
+          <CardTitle>History</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
           <div className="flex flex-wrap gap-3">
             <Select value={service} onValueChange={(value) => value && setService(value)}>
-              <SelectTrigger>
-                <SelectValue />
+              <SelectTrigger aria-label="Filter by service">
+                <SelectValue>
+                  {service === "all" ? "All services" : labelService(service)}
+                </SelectValue>
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All services</SelectItem>
                 {services.map((s) => (
                   <SelectItem key={s} value={s}>
-                    {s}
+                    {labelService(s)}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
             <Select value={status} onValueChange={(value) => value && setStatus(value)}>
-              <SelectTrigger>
-                <SelectValue />
+              <SelectTrigger aria-label="Filter by status">
+                <SelectValue>
+                  {status === "all" ? "All statuses" : labelStatus(status)}
+                </SelectValue>
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All statuses</SelectItem>
                 {STATUSES.map((s) => (
                   <SelectItem key={s} value={s}>
-                    {s}
+                    {labelStatus(s)}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -115,9 +116,7 @@ export default function MemoryPage() {
               <TableRow>
                 <TableHead>Incident</TableHead>
                 <TableHead>Status</TableHead>
-                <TableHead>Root cause</TableHead>
                 <TableHead>Services</TableHead>
-                <TableHead>Scenario</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -125,30 +124,27 @@ export default function MemoryPage() {
                 <TableRow key={i.id}>
                   <TableCell>
                     <Link
-                      className="font-mono text-xs text-primary underline-offset-4 hover:underline"
+                      className="text-sm text-primary underline-offset-4 hover:underline"
                       href={`/incidents/${i.id}`}
                     >
-                      {i.id.slice(0, 8)}
+                      {incidentTitle(i)}
                     </Link>
+                    {i.scenario_id ? (
+                      <p className="text-xs text-muted-foreground">{labelScenario(i.scenario_id)}</p>
+                    ) : null}
                   </TableCell>
                   <TableCell>
                     <StatusBadge>{i.status}</StatusBadge>
                   </TableCell>
-                  <TableCell className="font-mono text-xs">
-                    {i.root_cause_signature || "—"}
+                  <TableCell className="text-xs text-muted-foreground">
+                    {labelServices(i.affected_services)}
                   </TableCell>
-                  <TableCell className="font-mono text-xs">
-                    {(i.affected_services || []).join(", ")}
-                  </TableCell>
-                  <TableCell className="font-mono text-xs">{i.scenario_id || "—"}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
           {!filtered.length && (
-            <p className="text-sm text-muted-foreground">
-              No history yet — run a Game Day scenario from Chaos.
-            </p>
+            <p className="text-sm text-muted-foreground">No history yet — run a scenario from Chaos.</p>
           )}
         </CardContent>
       </Card>

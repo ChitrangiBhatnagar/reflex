@@ -26,6 +26,11 @@ async def auditor(state: ReflexState) -> dict[str, Any]:
             if inc:
                 affected = list(inc.affected_services or [])
 
+    plan = list(state.get("chosen_plan") or [])
+    results = list(state.get("execution_results") or [])
+    code_patch = any(s.get("action_type") == "apply_code_patch" for s in plan)
+    pr_url = next((r.get("pr_url") for r in results if r.get("pr_url")), None)
+
     signals = await probe_mesh_signals()
     focus = [s for s in signals if not affected or s.get("service") in affected]
     still = []
@@ -34,7 +39,12 @@ async def auditor(state: ReflexState) -> dict[str, Any]:
         if (s.get("ok") is False) or z >= 2.5 or s.get("chaos_faults"):
             still.append(s.get("service"))
     still_anomalous = sorted(set(still))
-    resolved = len(still_anomalous) == 0
+    if code_patch:
+        # Mesh stays broken until a human merges the PR and redeploys.
+        resolved = bool(pr_url)
+        still_anomalous = [] if resolved else still_anomalous
+    else:
+        resolved = len(still_anomalous) == 0
     retries = int(state.get("retries") or 0)
     max_retries = int(state.get("max_retries") or 2)
 
@@ -43,6 +53,8 @@ async def auditor(state: ReflexState) -> dict[str, Any]:
         "still_anomalous": still_anomalous,
         "retries": retries,
         "max_retries": max_retries,
+        "pr_url": pr_url,
+        "waiting_for_merge": bool(code_patch and pr_url),
     }
 
     await write_agent_event(
@@ -52,11 +64,15 @@ async def auditor(state: ReflexState) -> dict[str, Any]:
         input_summary={"wait_seconds": wait_s, "affected": affected},
         output=verification,
         reasoning=(
-            "Re-probed mesh after remediation. "
-            + ("All clear." if resolved else f"Still anomalous: {still_anomalous}.")
+            (
+                f"Opened GitHub PR {pr_url}. Mesh recovers after merge and redeploy."
+                if code_patch and pr_url
+                else "Re-probed mesh after remediation. "
+                + ("All clear." if resolved else f"Still anomalous: {still_anomalous}.")
+            )
         ),
         confidence=0.88,
-        evidence={"focus_signals": focus[:6]},
+        evidence={"focus_signals": focus[:6], "pr_url": pr_url},
     )
 
     if resolved:

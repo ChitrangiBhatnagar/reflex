@@ -6,8 +6,9 @@ export default function SystemPage() {
       <p className="font-heading text-xs tracking-[0.25em] text-primary uppercase">Live topology</p>
       <h1 className="font-heading text-4xl tracking-tight">System</h1>
       <p className="max-w-2xl text-sm text-muted-foreground">
-        Boxes and arrows come from the real mesh topology. Green is healthy, red is failing,
-        amber is a caller of something that is failing. Click a box for purpose, errors, and logs.
+        Curved links are the real mesh edges (gateway → services → postgres/redis). Green is
+        healthy, red is failing, amber is upstream of a failure. Click a node for purpose, errors,
+        and logs.
       </p>
       <ArchitectureMap />
     </div>

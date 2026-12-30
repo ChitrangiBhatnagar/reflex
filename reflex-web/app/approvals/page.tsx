@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { ShieldCheckIcon } from "@phosphor-icons/react";
+import { PageHeader } from "@/components/PageHeader";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -16,8 +17,16 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
+import { ProposedFix } from "@/components/ProposedFix";
 import { StatusBadge } from "@/components/status";
 import { apiGet, apiPost } from "@/lib/api";
+import {
+  firstSentence,
+  incidentTitle,
+  labelAction,
+  labelService,
+  labelServices,
+} from "@/lib/labels";
 import { useReflexEvents } from "@/lib/useReflexEvents";
 
 type PendingItem = {
@@ -37,6 +46,15 @@ type PendingItem = {
     risk_tier: number;
     predicted_effectiveness?: number;
     status: string;
+    params?: {
+      diff?: string;
+      patch_ok?: boolean;
+      summary?: string;
+      error?: string;
+      pr_title?: string;
+      pr_body?: string;
+      test?: { ok?: boolean; stdout?: string; stderr?: string };
+    };
   }>;
 };
 
@@ -68,8 +86,8 @@ function ApprovalTimeoutCountdown({
   const mins = Math.floor(remaining / 60);
   const secs = remaining % 60;
   return (
-    <Badge variant="outline" className="font-mono text-[10px] text-anomaly">
-      Rejects if no decision in {mins}:{secs.toString().padStart(2, "0")}
+    <Badge variant="outline" className="tabular-nums text-anomaly">
+      Auto-rejects in {mins}:{secs.toString().padStart(2, "0")}
     </Badge>
   );
 }
@@ -84,7 +102,7 @@ export default function ApprovalsPage() {
       const data = await apiGet<{ pending: PendingItem[] }>("/api/approvals/pending");
       setPending(data.pending || []);
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : "failed to load");
+      setMessage(e instanceof Error ? e.message : "Could not load approvals.");
     }
   };
 
@@ -101,12 +119,12 @@ export default function ApprovalsPage() {
     setMessage(null);
     try {
       await apiPost(`/api/approvals/${actionId}/decide`, { decision });
-      const text = `Decision ${decision} sent — graph resumed.`;
+      const text = decision === "approved" ? "Approved — fix is running." : "Rejected.";
       setMessage(text);
       toast.success(text);
       await load();
     } catch (e) {
-      const text = e instanceof Error ? e.message : "decide failed";
+      const text = e instanceof Error ? e.message : "Could not send decision.";
       setMessage(text);
       toast.error(text);
     } finally {
@@ -116,15 +134,13 @@ export default function ApprovalsPage() {
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="font-heading text-3xl tracking-tight">Approvals</h1>
-        <p className="text-sm text-muted-foreground">
-          Tier 2 and Tier 3 require an explicit Approve or Reject. Unresolved Tier 2 requests reject after the timeout.
-        </p>
-      </div>
+      <PageHeader title="Approvals">
+        Read the proposed pull request first. Approve runs Medic (opens a GitHub PR for code
+        fixes). Nothing is merged automatically.
+      </PageHeader>
       {message && (
         <Alert>
-          <AlertDescription className="font-mono text-xs">{message}</AlertDescription>
+          <AlertDescription>{message}</AlertDescription>
         </Alert>
       )}
       {pending.length === 0 ? (
@@ -133,13 +149,13 @@ export default function ApprovalsPage() {
             <EmptyMedia variant="icon">
               <ShieldCheckIcon />
             </EmptyMedia>
-            <EmptyTitle>No pending approvals</EmptyTitle>
+            <EmptyTitle>Nothing waiting</EmptyTitle>
             <EmptyDescription>
-              Inject{" "}
+              Try{" "}
               <Link href="/chaos" className="text-primary underline-offset-4 hover:underline">
-                bad_deploy
+                Bad catalog deploy
               </Link>{" "}
-              to see a Tier-2 pause.
+              to pause for a decision.
             </EmptyDescription>
           </EmptyHeader>
           <EmptyContent />
@@ -156,7 +172,7 @@ export default function ApprovalsPage() {
                         href={`/incidents/${item.incident_id}`}
                         className="underline-offset-2 hover:underline"
                       >
-                        {item.root_cause_signature || item.incident_id.slice(0, 8)}
+                        {incidentTitle(item)}
                       </Link>
                     </CardTitle>
                     {item.max_risk_tier === 2 ? (
@@ -165,46 +181,68 @@ export default function ApprovalsPage() {
                         initialRemaining={item.approval_seconds_remaining}
                       />
                     ) : (
-                      <Badge variant="outline" className="font-mono text-[10px] text-critical">
-                        Tier 3 — explicit approval required
+                      <Badge variant="outline" className="text-critical">
+                        Needs an explicit decision
                       </Badge>
                     )}
                   </div>
-                  <CardDescription>{item.root_cause_summary}</CardDescription>
-                  <p className="font-mono text-[11px] text-muted-foreground">
-                    {(item.affected_services || []).join(", ")} · {item.severity}
-                  </p>
+                  <CardDescription>
+                    {firstSentence(item.root_cause_summary, 180) ||
+                      labelServices(item.affected_services)}
+                  </CardDescription>
                 </CardHeader>
-                <CardContent className="space-y-2">
+                <CardContent className="space-y-4">
                   {item.actions.map((a) => (
-                    <div
-                      key={a.id}
-                      className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-background/50 px-3 py-2 ring-1 ring-foreground/10"
-                    >
-                      <div>
-                        <div className="font-heading text-sm">{a.action_type}</div>
-                        <div className="font-mono text-[11px] text-muted-foreground">
-                          {a.target_service} · tier {a.risk_tier} · score{" "}
-                          {(a.predicted_effectiveness ?? 0).toFixed(2)}
+                    <div key={a.id} className="space-y-3">
+                      <ProposedFix
+                        incidentId={item.incident_id}
+                        service={a.target_service}
+                        actionType={a.action_type}
+                        params={a.params}
+                        incidentSummary={item.root_cause_summary}
+                      />
+                      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-background/50 px-3 py-2 ring-1 ring-foreground/10">
+                        <div>
+                          <div className="text-sm font-medium">{labelAction(a.action_type)}</div>
+                          <div className="text-xs text-muted-foreground">
+                            {labelService(a.target_service)}
+                            {a.params?.patch_ok === true
+                              ? " · tests passed"
+                              : a.params?.patch_ok === false
+                                ? " · tests failed"
+                                : a.predicted_effectiveness != null
+                                  ? ` · ${Math.round(a.predicted_effectiveness * 100)}% likely`
+                                  : ""}
+                          </div>
                         </div>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <StatusBadge>{a.status}</StatusBadge>
-                        <Button
-                          size="sm"
-                          disabled={busy === a.id}
-                          onClick={() => void decide(a.id, "approved")}
-                        >
-                          Approve
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="destructive"
-                          disabled={busy === a.id}
-                          onClick={() => void decide(a.id, "rejected")}
-                        >
-                          Reject
-                        </Button>
+                        <div className="flex items-center gap-2">
+                          <StatusBadge>{a.status}</StatusBadge>
+                          <Button
+                            size="sm"
+                            title={
+                              a.action_type === "apply_code_patch" &&
+                              (!a.params?.diff || a.params.patch_ok !== true)
+                                ? "Blocked: no passing patch"
+                                : undefined
+                            }
+                            disabled={
+                              busy === a.id ||
+                              (a.action_type === "apply_code_patch" &&
+                                (!a.params?.diff || a.params.patch_ok !== true))
+                            }
+                            onClick={() => void decide(a.id, "approved")}
+                          >
+                            Approve PR
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="destructive"
+                            disabled={busy === a.id}
+                            onClick={() => void decide(a.id, "rejected")}
+                          >
+                            Reject
+                          </Button>
+                        </div>
                       </div>
                     </div>
                   ))}

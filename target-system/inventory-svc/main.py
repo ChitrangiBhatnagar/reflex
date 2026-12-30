@@ -21,6 +21,8 @@ INITIAL_STOCK = {
     "sku-200": 80,
     "sku-300": 200,
     "sku-400": 25,
+    "sku-500": 40,
+    "sku-600": 75,
 }
 
 setup_otel(SERVICE_NAME)

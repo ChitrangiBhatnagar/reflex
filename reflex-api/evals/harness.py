@@ -270,6 +270,20 @@ def _install_mocks(monkeypatch: Any, mesh: MockMesh, store: MemoryStore, trace: 
     monkeypatch.setattr(medic_mod, "_rollback_deploy", _bind("rollback_deploy", True))
     monkeypatch.setattr(medic_mod, "_failover", _bind("failover", True))
 
+    async def _apply_code_patch_mock(
+        *,
+        incident_id: str | None = None,
+        target: str | None = None,
+        params: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        output = mesh.execute("apply_code_patch", target)
+        output["pr_url"] = None
+        output["params_present"] = bool(params)
+        output["incident_id"] = incident_id
+        return output
+
+    monkeypatch.setattr(medic_mod, "_apply_code_patch", _apply_code_patch_mock)
+
 
 def _install_node_wrappers(monkeypatch: Any, mesh: MockMesh, trace: Trace) -> None:
     for name in NODE_NAMES:

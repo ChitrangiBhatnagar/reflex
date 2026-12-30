@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
+import { PageHeader } from "@/components/PageHeader";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   ChartContainer,
@@ -20,6 +21,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { apiGet } from "@/lib/api";
+import { formatSeconds, labelAction, labelSignature } from "@/lib/labels";
 
 type EffRow = {
   root_cause_signature: string;
@@ -30,8 +32,8 @@ type EffRow = {
 };
 
 const chartConfig = {
-  success: { label: "Success", color: "var(--healthy)" },
-  failure: { label: "Failure", color: "var(--critical)" },
+  success: { label: "Worked", color: "var(--healthy)" },
+  failure: { label: "Failed", color: "var(--critical)" },
 } satisfies ChartConfig;
 
 export default function LearningPage() {
@@ -51,7 +53,7 @@ export default function LearningPage() {
   const chart = useMemo(
     () =>
       rows.map((r) => ({
-        name: `${r.root_cause_signature.slice(0, 18)}…/${r.action_type}`,
+        name: `${labelSignature(r.root_cause_signature)} · ${labelAction(r.action_type)}`,
         success: r.success_count,
         failure: r.failure_count,
       })),
@@ -66,29 +68,22 @@ export default function LearningPage() {
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="font-heading text-3xl tracking-tight">Learning</h1>
-        <p className="text-sm text-muted-foreground">
-          What Reflex has learned — action_effectiveness scored from verified outcomes.
-        </p>
-      </div>
+      <PageHeader title="Learning">Which fixes actually recovered the mesh.</PageHeader>
 
       <Card size="sm">
         <CardHeader>
-          <CardDescription className="uppercase tracking-wide">
-            Autonomous success rate
-          </CardDescription>
-          <CardTitle className="font-heading text-3xl text-healthy">{overall}%</CardTitle>
+          <CardDescription>Success rate</CardDescription>
+          <CardTitle className="font-heading text-3xl tabular-nums text-healthy">{overall}%</CardTitle>
         </CardHeader>
       </Card>
 
       <Card>
         <CardHeader>
-          <CardTitle>Effectiveness leaderboard</CardTitle>
+          <CardTitle>What worked</CardTitle>
         </CardHeader>
         <CardContent>
           {chart.length ? (
-            <ChartContainer config={chartConfig} className="h-72 w-full">
+            <ChartContainer config={chartConfig} className="h-64 w-full">
               <BarChart data={chart}>
                 <CartesianGrid vertical={false} />
                 <XAxis dataKey="name" hide />
@@ -100,43 +95,41 @@ export default function LearningPage() {
               </BarChart>
             </ChartContainer>
           ) : (
-            <p className="text-sm text-muted-foreground">
-              No learning rows yet — resolve an incident first.
-            </p>
+            <p className="text-sm text-muted-foreground">No outcomes yet — recover an incident first.</p>
           )}
         </CardContent>
       </Card>
 
-      <Card>
-        <CardContent>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Signature</TableHead>
-                <TableHead>Action</TableHead>
-                <TableHead>Success</TableHead>
-                <TableHead>Failure</TableHead>
-                <TableHead>Avg resolve</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody className="font-mono text-xs">
-              {rows.map((r) => (
-                <TableRow key={`${r.root_cause_signature}-${r.action_type}`}>
-                  <TableCell>{r.root_cause_signature}</TableCell>
-                  <TableCell>{r.action_type}</TableCell>
-                  <TableCell className="text-healthy">{r.success_count}</TableCell>
-                  <TableCell className="text-critical">{r.failure_count}</TableCell>
-                  <TableCell>
-                    {r.avg_time_to_resolve_ms != null
-                      ? `${Math.round(r.avg_time_to_resolve_ms / 1000)}s`
-                      : "—"}
-                  </TableCell>
+      {rows.length > 0 ? (
+        <Card>
+          <CardContent>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Cause</TableHead>
+                  <TableHead>Fix</TableHead>
+                  <TableHead>Worked</TableHead>
+                  <TableHead>Failed</TableHead>
+                  <TableHead>Avg time</TableHead>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </CardContent>
-      </Card>
+              </TableHeader>
+              <TableBody className="text-sm">
+                {rows.map((r) => (
+                  <TableRow key={`${r.root_cause_signature}-${r.action_type}`}>
+                    <TableCell>{labelSignature(r.root_cause_signature)}</TableCell>
+                    <TableCell>{labelAction(r.action_type)}</TableCell>
+                    <TableCell className="tabular-nums text-healthy">{r.success_count}</TableCell>
+                    <TableCell className="tabular-nums text-critical">{r.failure_count}</TableCell>
+                    <TableCell className="tabular-nums">
+                      {formatSeconds(r.avg_time_to_resolve_ms) || "—"}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
+      ) : null}
     </div>
   );
 }

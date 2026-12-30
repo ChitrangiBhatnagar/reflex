@@ -50,6 +50,7 @@ ACTION_RISK_TIERS: dict[str, int] = {
     "scale_service": 2,
     "rollback_deploy": 2,
     "toggle_feature_flag": 2,
+    "apply_code_patch": 2,
     "failover": 3,
 }
 

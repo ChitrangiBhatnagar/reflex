@@ -6,6 +6,7 @@ import asyncio
 from typing import Any
 from uuid import UUID
 
+from app.code_context import gather_code_context
 from app.db.models import Incident
 from app.db.session import SessionLocal
 from app.events import set_incident_status, write_agent_event
@@ -15,6 +16,38 @@ from app.state import ReflexState
 
 
 def _heuristic_diagnosis(signals: list[dict[str, Any]], similar: list[dict[str, Any]]) -> dict[str, Any]:
+    http_errors = [
+        s
+        for s in signals
+        if s.get("source") == "http" and (s.get("ok") is False or int(s.get("status_code") or 0) >= 500)
+    ]
+    if http_errors:
+        ranked = sorted(http_errors, key=lambda s: int(s.get("status_code") or 0), reverse=True)
+        top = ranked[0]
+        service = top.get("service", "unknown")
+        path = top.get("path") or ""
+        signature = f"{service.replace('-', '_')}_http_error"
+        evidence = [
+            {
+                "type": "http_error",
+                "service": service,
+                "path": path,
+                "status_code": top.get("status_code"),
+                "body_excerpt": (top.get("body_excerpt") or "")[:300],
+            }
+        ]
+        return {
+            "root_cause": f"{service} HTTP errors on {path or 'traffic'}",
+            "root_cause_signature": signature,
+            "service": service,
+            "confidence": 0.8,
+            "evidence": evidence,
+            "alternatives": [],
+            "summary": (
+                f"{service} returned HTTP {top.get('status_code')} on {path or 'a business path'}."
+            ),
+        }
+
     # Prefer service with chaos faults or highest |z| on latency.
     ranked = sorted(
         signals,
@@ -69,14 +102,27 @@ async def pathologist(state: ReflexState) -> dict[str, Any]:
     text = " ".join(f"{s.get('service')} {s.get('metric')} {s.get('value')}" for s in signals[:8])
     similar = await asyncio.to_thread(search_similar, text or "unknown incident", limit=3)
     fallback = _heuristic_diagnosis(signals, similar)
+    blamed = fallback.get("service") or "unknown"
+    code_context: dict[str, Any] = {}
+    http_fail = any(s.get("source") == "http" and s.get("ok") is False for s in signals)
+    if http_fail and blamed:
+        code_context = await asyncio.to_thread(gather_code_context, blamed)
 
     llm_raw = await chat_json_async(
         system=(
             "You are an SRE pathologist. Every diagnosis MUST cite evidence. "
             "Return JSON with root_cause, root_cause_signature, service (the blamed topology "
-            "node id, e.g. payments-svc), confidence, evidence(list), alternatives(list), summary."
+            "node id, e.g. payments-svc), confidence, evidence(list), alternatives(list), summary. "
+            "If HTTP 5xx appears on a business path, prefer a code/http_error signature. "
+            "Cite logs, commits, and source excerpts you were given. Do not assume a named bug."
         ),
-        user=f"signals={signals[:15]}\nsimilar={similar}\nReject ungrounded claims.",
+        user=(
+            f"signals={signals[:15]}\nsimilar={similar}\n"
+            f"logs={code_context.get('logs', '')[:4000]}\n"
+            f"commits={code_context.get('commits', '')}\n"
+            f"files={[{'path': f.get('path'), 'content': (f.get('content') or '')[:4000]} for f in code_context.get('files') or []]}\n"
+            "Reject ungrounded claims."
+        ),
         fallback=fallback,
     )
     llm, llm_meta = strip_llm_meta(dict(llm_raw))
@@ -84,6 +130,13 @@ async def pathologist(state: ReflexState) -> dict[str, Any]:
     if not evidence:
         llm = fallback
         evidence = fallback["evidence"]
+
+    http_sig = str(fallback.get("root_cause_signature") or "")
+    if "http_error" in http_sig:
+        llm["root_cause_signature"] = http_sig
+        llm["service"] = fallback.get("service") or llm.get("service")
+        if not any(isinstance(item, dict) and item.get("type") == "http_error" for item in evidence):
+            evidence = list(fallback.get("evidence") or []) + list(evidence)
 
     diagnosis = {
         "root_cause": llm.get("root_cause"),
@@ -93,6 +146,13 @@ async def pathologist(state: ReflexState) -> dict[str, Any]:
         "evidence": evidence,
         "alternatives": llm.get("alternatives") or [],
         "summary": llm.get("summary") or fallback["summary"],
+        "code_context": {
+            "files": [f.get("path") for f in (code_context.get("files") or [])],
+            "commit_excerpt": (code_context.get("commits") or "")[:500],
+            "log_excerpt": (code_context.get("logs") or "")[:800],
+        }
+        if code_context
+        else {},
     }
 
     await write_agent_event(
@@ -103,7 +163,17 @@ async def pathologist(state: ReflexState) -> dict[str, Any]:
         output=diagnosis,
         reasoning=diagnosis["summary"],
         confidence=diagnosis["confidence"],
-        evidence={"items": evidence, "llm": llm_meta},
+        evidence={
+            "items": evidence,
+            "llm": llm_meta,
+            "http_status": next(
+                (s.get("status_code") for s in signals if s.get("source") == "http"),
+                None,
+            ),
+            "files": [f.get("path") for f in (code_context.get("files") or [])],
+            "log_excerpt": (code_context.get("logs") or "")[:500],
+            "commits": (code_context.get("commits") or "")[:500],
+        },
     )
 
     if incident_id:
@@ -115,4 +185,4 @@ async def pathologist(state: ReflexState) -> dict[str, Any]:
                 inc.root_cause_summary = diagnosis["summary"]
                 await session.commit()
 
-    return {"diagnosis": diagnosis, "status": "planning"}
+    return {"diagnosis": diagnosis, "status": "planning", "code_context": code_context}

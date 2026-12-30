@@ -107,6 +107,19 @@ async def create_order(
     return order
 
 
+@app.get("/orders")
+async def list_orders(authorization: str | None = Header(default=None)) -> dict[str, Any]:
+    user_id = await _user_id_from_auth(authorization)
+    r = get_redis()
+    ids = await r.lrange(f"orders:user:{user_id}", 0, 49)
+    orders: list[dict[str, Any]] = []
+    for order_id in ids:
+        raw = await r.get(f"orders:{order_id}")
+        if raw:
+            orders.append(json.loads(raw))
+    return {"orders": orders, "user_id": user_id, "count": len(orders)}
+
+
 @app.get("/orders/{order_id}")
 async def get_order(order_id: str) -> dict[str, Any]:
     r = get_redis()

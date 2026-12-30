@@ -65,6 +65,11 @@ async def warden(state: ReflexState) -> dict[str, Any]:
         elif incident_id:
             approval_deadline = await get_approval_deadline(str(incident_id))
 
+        patch_params = {}
+        for step in plan:
+            if step.get("action_type") == "apply_code_patch":
+                patch_params = dict(step.get("params") or {})
+                break
         payload = {
             "incident_id": incident_id,
             "plan": plan,
@@ -75,13 +80,53 @@ async def warden(state: ReflexState) -> dict[str, Any]:
                 if max_tier == 2
                 else "Plan includes Tier 3 actions; explicit human approval required."
             ),
-            "evidence": {"max_risk_tier": max_tier, "policy_tiers": policy_tiers},
+            "evidence": {
+                "max_risk_tier": max_tier,
+                "policy_tiers": policy_tiers,
+                "diff": patch_params.get("diff"),
+                "test": patch_params.get("test"),
+                "patch_ok": patch_params.get("patch_ok"),
+            },
+            "diff": patch_params.get("diff"),
+            "test": patch_params.get("test"),
+            "patch_ok": patch_params.get("patch_ok"),
+            "pr_title": patch_params.get("pr_title"),
+            "pr_body": patch_params.get("pr_body"),
+            "summary": patch_params.get("summary"),
             "max_risk_tier": max_tier,
             "approval_deadline": approval_deadline,
             "approval_timeout_seconds": timeout_seconds if max_tier >= 2 else None,
         }
         if incident_id and not already_waiting:
             await publish_event("approval_pending", payload)
+            await write_agent_event(
+                incident_id=incident_id,
+                agent_name="warden",
+                step_type="approval_request",
+                input_summary={"plan": [{"action_type": s.get("action_type")} for s in plan]},
+                output={
+                    "approval_status": "pending",
+                    "patch_ok": patch_params.get("patch_ok"),
+                    "test": patch_params.get("test"),
+                },
+                reasoning=(
+                    "Waiting for approval. "
+                    + (
+                        "Proposed patch tests passed."
+                        if patch_params.get("patch_ok")
+                        else "Proposed patch tests did not pass."
+                        if patch_params
+                        else payload["reasoning"]
+                    )
+                ),
+                confidence=1.0,
+                evidence={
+                    "diff": patch_params.get("diff"),
+                    "patch_ok": patch_params.get("patch_ok"),
+                    "test_stdout": (patch_params.get("test") or {}).get("stdout"),
+                    "test_stderr": (patch_params.get("test") or {}).get("stderr"),
+                },
+            )
 
         decision_payload = interrupt(payload)
         via: str | None = None

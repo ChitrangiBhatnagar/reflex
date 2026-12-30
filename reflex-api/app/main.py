@@ -17,7 +17,7 @@ from app.auth import SCOPE_READ, require_scope
 from app.db.init import init_db
 from app.graph import close_graph_resources, get_graph
 from app.memory import ensure_incident_memory_collection
-from app.routers import approvals, chaos, data, system
+from app.routers import approvals, chaos, data, detect, system
 from app.topology import mesh_reachability_targets
 from app.ws import router as ws_router
 
@@ -66,6 +66,7 @@ app.include_router(data.router)
 app.include_router(system.router)
 app.include_router(approvals.router)
 app.include_router(chaos.router)
+app.include_router(detect.router)
 app.include_router(ws_router)
 
 

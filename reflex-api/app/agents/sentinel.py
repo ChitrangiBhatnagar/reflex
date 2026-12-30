@@ -16,11 +16,12 @@ async def sentinel(state: ReflexState) -> dict[str, Any]:
     probed = await probe_mesh_signals()
     combined = list(seeded) + probed
 
-    # Flag anomalies: |z| >= 2.5 or explicit failure / chaos.
+    # Flag anomalies: HTTP business errors, |z| >= 2.5, health failure, or chaos.
     anomalies = []
     for s in combined:
         z = abs(float(s.get("z_score") or 0))
-        if z >= 2.5 or s.get("ok") is False or s.get("chaos_faults"):
+        http_fail = s.get("source") == "http" and s.get("ok") is False
+        if http_fail or z >= 2.5 or s.get("ok") is False or s.get("chaos_faults"):
             anomalies.append(s)
 
     # Keep strongest anomalies; if none, keep top latency outliers anyway for demo continuity.
@@ -33,11 +34,22 @@ async def sentinel(state: ReflexState) -> dict[str, Any]:
         input_summary={"probed": len(probed), "seeded": len(seeded)},
         output={"anomaly_count": len(anomalies), "raw_signals": raw_signals[:10]},
         reasoning=(
-            f"Detected {len(anomalies)} anomalous signals using rolling z-score/health probes "
-            f"(threshold |z|>=2.5 or chaos/health failure)."
+            f"Detected {len(anomalies)} anomalous signals using rolling z-score, "
+            "health probes, and real HTTP traffic (not chaos status)."
         ),
         confidence=0.9 if anomalies else 0.55,
-        evidence={"sample": raw_signals[:3]},
+        evidence={
+            "sample": raw_signals[:3],
+            "http_errors": [
+                {
+                    "service": s.get("service"),
+                    "path": s.get("path"),
+                    "status_code": s.get("status_code"),
+                }
+                for s in raw_signals
+                if s.get("source") == "http" and s.get("ok") is False
+            ],
+        },
     )
     if incident_id:
         async with SessionLocal() as session:

@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import Link from "next/link";
 import { EventTimeline } from "@/components/EventTimeline";
 import { IncidentFeed } from "@/components/IncidentFeed";
+import { PageHeader } from "@/components/PageHeader";
 import { SystemGraph } from "@/components/SystemGraph";
 import { VitalsLine } from "@/components/VitalsLine";
 import { apiGet } from "@/lib/api";
@@ -32,34 +33,39 @@ export default function HomePage() {
 
   const stats = useMemo(() => {
     const total = incidents.length;
+    const waiting = incidents.filter((i) => i.status === "awaiting_approval").length;
     const open = incidents.filter(
       (i) => !["resolved", "failed", "escalated"].includes(i.status),
     ).length;
-    const resolved = incidents.filter((i) => i.status === "resolved");
-    const rate = total ? Math.round((resolved.length / total) * 100) : 0;
-    return { open, total, rate, resolved: resolved.length };
+    const resolved = incidents.filter((i) => i.status === "resolved").length;
+    const rate = total ? Math.round((resolved / total) * 100) : 0;
+    return { waiting, open, resolved, rate };
   }, [incidents]);
 
   return (
-    <div className="space-y-4">
-      <div>
-        <h1 className="font-heading text-3xl tracking-tight">Ops Console</h1>
-        <p className="text-sm text-muted-foreground">
-          Observe the sandboxed mesh, follow agent reasoning, approve risky actions.
-        </p>
-      </div>
+    <div className="space-y-5">
+      <PageHeader title="Overview">
+        Mesh health on the left. Incidents and agent steps on the right.
+      </PageHeader>
 
-      <div className="grid gap-3 sm:grid-cols-3">
-        <Stat label="Open incidents" value={String(stats.open)} />
-        <Stat label="Resolved" value={String(stats.resolved)} />
-        <Stat label="Resolution rate" value={`${stats.rate}%`} />
-      </div>
+      <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+        <Stat
+          label="Needs you"
+          value={String(stats.waiting)}
+          href="/approvals"
+          alert={stats.waiting > 0}
+        />
+        <Stat label="In progress" value={String(stats.open)} />
+        <Stat label="Recovered" value={String(stats.resolved)} />
+        <Stat label="Success" value={`${stats.rate}%`} />
+      </dl>
 
-      <VitalsLine />
-
-      <div className="grid gap-4 lg:grid-cols-[1.6fr_1fr]">
-        <SystemGraph />
-        <IncidentFeed />
+      <div className="grid gap-4 md:grid-cols-[minmax(0,1.35fr)_minmax(16rem,0.95fr)]">
+        <div className="space-y-3">
+          <VitalsLine />
+          <SystemGraph />
+        </div>
+        <IncidentFeed incidents={incidents} />
       </div>
 
       <EventTimeline />
@@ -67,13 +73,36 @@ export default function HomePage() {
   );
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
-  return (
-    <Card size="sm">
-      <CardHeader>
-        <CardDescription className="uppercase tracking-wide">{label}</CardDescription>
-        <CardTitle className="font-heading text-2xl text-healthy">{value}</CardTitle>
-      </CardHeader>
-    </Card>
+function Stat({
+  label,
+  value,
+  href,
+  alert,
+}: {
+  label: string;
+  value: string;
+  href?: string;
+  alert?: boolean;
+}) {
+  const body = (
+    <>
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd
+        className={`mt-1 font-heading text-2xl tabular-nums ${alert ? "text-anomaly" : "text-foreground"}`}
+      >
+        {value}
+      </dd>
+    </>
   );
+  if (href) {
+    return (
+      <Link
+        href={href}
+        className="rounded-xl bg-card px-3 py-2.5 ring-1 ring-foreground/10 hover:bg-muted/40"
+      >
+        {body}
+      </Link>
+    );
+  }
+  return <div className="rounded-xl bg-card px-3 py-2.5 ring-1 ring-foreground/10">{body}</div>;
 }

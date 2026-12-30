@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 from uuid import UUID, uuid4
 
 from sqlalchemy import select, update
 
 from app.agents.helpers import action_library, pick_plan_for_signature, target_service_from_signature
+from app.code_patch import evaluate_patch
 from app.db.models import Action, ActionEffectiveness
 from app.db.session import SessionLocal
 from app.events import set_incident_status, write_agent_event
@@ -82,6 +84,99 @@ async def strategist(state: ReflexState) -> dict[str, Any]:
     )
     if not chosen_plan and candidate_actions:
         chosen_plan = candidate_actions[:1]
+    if "http_error" in (signature or "") or "code_bug" in (signature or ""):
+        if not any(step.get("action_type") == "apply_code_patch" for step in chosen_plan):
+            chosen_plan = chosen
+
+    patch_eval: dict[str, Any] | None = None
+    if any(step.get("action_type") == "apply_code_patch" for step in chosen_plan):
+        ctx = state.get("code_context") or {}
+        files = ctx.get("files") or []
+        allowed = [f.get("path") for f in files if f.get("path")]
+        patch_system = (
+            "You write a unified git diff that makes the given service tests pass "
+            "and stops HTTP 5xx on the failing path. Return JSON with keys "
+            "summary and diff_lines (an array of diff lines, not a raw multiline "
+            "string). Diff must be applyable with `git apply -p1`. "
+            "Paths must start with target-system/. Only touch the files provided. "
+            "Do not claim tests passed."
+        )
+        patch_user = (
+            f"service={primary}\n"
+            f"allowed_paths={allowed}\n"
+            f"diagnosis={diagnosis.get('summary')}\n"
+            f"logs={str(ctx.get('logs') or '')[:4000]}\n"
+            f"commits={ctx.get('commits')}\n"
+            f"recent_patch={str(ctx.get('recent_patch') or '')[:8000]}\n"
+            f"files={[{'path': f.get('path'), 'content': f.get('content')} for f in files]}\n"
+        )
+        llm_patch: dict[str, Any] = {}
+        patch_meta: dict[str, Any] = {}
+        diff = ""
+        for _attempt in range(2):
+            llm_patch_raw = await chat_json_async(
+                system=patch_system,
+                user=patch_user,
+                fallback={"diff": "", "summary": "No patch generated (model unavailable)."},
+            )
+            llm_patch, patch_meta = strip_llm_meta(dict(llm_patch_raw))
+            raw_diff = (
+                llm_patch.get("diff")
+                or llm_patch.get("patch")
+                or llm_patch.get("unified_diff")
+                or ""
+            )
+            lines = llm_patch.get("diff_lines")
+            if isinstance(lines, list) and lines:
+                diff = "\n".join(str(part).rstrip("\n") for part in lines)
+            elif isinstance(raw_diff, list):
+                diff = "\n".join(str(part) for part in raw_diff)
+            else:
+                diff = str(raw_diff)
+            patch_eval = await asyncio.to_thread(evaluate_patch, primary, diff)
+            if patch_eval.get("ok"):
+                break
+            patch_user += (
+                "\nprevious_diff_failed="
+                f"{(patch_eval.get('error') or '')[:500]}\n"
+                f"pytest_stdout={(patch_eval.get('test') or {}).get('stdout', '')[:1500]}\n"
+                f"pytest_stderr={(patch_eval.get('test') or {}).get('stderr', '')[:1500]}\n"
+                "Write a different applyable diff for allowed_paths only."
+            )
+        if patch_eval is None:
+            patch_eval = {"ok": False, "error": "patch not evaluated"}
+        patch_eval["summary"] = llm_patch.get("summary")
+        patch_eval["llm"] = patch_meta
+        summary = str(llm_patch.get("summary") or "").strip()
+        tests_line = (
+            "Tests were run on this patch and passed."
+            if patch_eval.get("ok")
+            else "Tests were run on this patch and did not pass. Medic will not open a PR until they pass."
+        )
+        pr_title = f"Fix {primary} HTTP errors"
+        pr_body = "\n".join(
+            [
+                summary or "Proposed by Reflex Strategist. Review the diff before approval.",
+                "",
+                f"Service: `{primary}`",
+                f"Incident: `{incident_id}`",
+                tests_line,
+                "This pull request is not merged automatically.",
+            ]
+        )
+        for step in chosen_plan:
+            if step.get("action_type") != "apply_code_patch":
+                continue
+            step["params"] = {
+                **(step.get("params") or {}),
+                "diff": diff,
+                "test": patch_eval.get("test") or {},
+                "patch_ok": bool(patch_eval.get("ok")),
+                "summary": summary,
+                "error": patch_eval.get("error"),
+                "pr_title": pr_title,
+                "pr_body": pr_body,
+            }
 
     chosen_with_ids: list[dict[str, Any]] = []
     if incident_id:
@@ -138,15 +233,25 @@ async def strategist(state: ReflexState) -> dict[str, Any]:
             "Scored remediation candidates using action_effectiveness "
             f"for signature={signature}; chose "
             f"{[c.get('action_type') for c in chosen_with_ids]}."
+            + (
+                f" Patch tests {'passed' if patch_eval.get('ok') else 'failed'}."
+                if patch_eval
+                else ""
+            )
         ),
         confidence=0.8,
         evidence={
             "effectiveness_keys": [f"{a}|{b}" for a, b in list(effectiveness.keys())[:5]],
             "llm": llm_meta,
+            "patch_ok": None if patch_eval is None else bool(patch_eval.get("ok")),
+            "test_stdout": ((patch_eval or {}).get("test") or {}).get("stdout"),
+            "test_stderr": ((patch_eval or {}).get("test") or {}).get("stderr"),
+            "diff": ((chosen_plan[0].get("params") or {}).get("diff") if chosen_plan else None),
         },
     )
     return {
         "candidate_actions": candidate_actions,
         "chosen_plan": chosen_with_ids or chosen_plan,
         "status": "planning",
+        "patch_eval": patch_eval,
     }

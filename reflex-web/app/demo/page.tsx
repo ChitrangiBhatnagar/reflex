@@ -1,15 +1,36 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { ArchitectureMap } from "@/components/ArchitectureMap";
 import { InvestigationTimeline } from "@/components/InvestigationTimeline";
+import { ProposedFix } from "@/components/ProposedFix";
 import { Button } from "@/components/ui/button";
 import { apiGet, apiPost } from "@/lib/api";
 import { highlightFromEvents } from "@/lib/agentStory";
 import type { AgentEvent } from "@/lib/types";
 
+type PendingAction = {
+  id: string;
+  action_type: string;
+  target_service: string;
+  params?: {
+    diff?: string;
+    patch_ok?: boolean;
+    summary?: string;
+    error?: string;
+    pr_title?: string;
+    pr_body?: string;
+    test?: { ok?: boolean; stdout?: string; stderr?: string };
+  };
+};
+
 export default function DemoPage() {
+  const router = useRouter();
   const [events, setEvents] = useState<AgentEvent[]>([]);
+  const [pending, setPending] = useState<{ incident_id: string; actions: PendingAction[] } | null>(
+    null,
+  );
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -17,6 +38,14 @@ export default function DemoPage() {
     try {
       const data = await apiGet<{ events: AgentEvent[] }>("/api/events/recent?limit=40");
       setEvents(data.events || []);
+    } catch {
+      // keep last
+    }
+    try {
+      const data = await apiGet<{
+        pending: Array<{ incident_id: string; actions: PendingAction[] }>;
+      }>("/api/approvals/pending");
+      setPending(data.pending?.[0] || null);
     } catch {
       // keep last
     }
@@ -47,12 +76,19 @@ export default function DemoPage() {
     setBusy("approve");
     setMessage(null);
     try {
-      const pending = await apiGet<{ pending: Array<{ actions: Array<{ id: string }> }> }>(
-        "/api/approvals/pending",
-      );
-      const action = pending.pending?.[0]?.actions?.[0];
+      const data = await apiGet<{
+        pending: Array<{ incident_id: string; actions: PendingAction[] }>;
+      }>("/api/approvals/pending");
+      const item = data.pending?.[0];
+      const action = item?.actions?.[0];
       if (!action) {
         setMessage("Nothing waiting for approval yet.");
+        return;
+      }
+      if (action.action_type === "apply_code_patch") {
+        setPending(item);
+        router.push("/approvals");
+        setMessage("Open Approvals to read the proposed PR, then approve.");
         return;
       }
       await apiPost(`/api/approvals/${action.id}/decide`, { decision: "approved" });
@@ -97,6 +133,22 @@ export default function DemoPage() {
         </div>
       </div>
       {message ? <p className="text-sm text-muted-foreground">{message}</p> : null}
+      {pending?.actions?.some((a) => a.action_type === "apply_code_patch") ? (
+        <div className="space-y-2">
+          {pending.actions.map((a) => (
+            <ProposedFix
+              key={a.id}
+              incidentId={pending.incident_id}
+              service={a.target_service}
+              actionType={a.action_type}
+              params={a.params}
+            />
+          ))}
+          <Button variant="secondary" onClick={() => router.push("/approvals")}>
+            Review on Approvals
+          </Button>
+        </div>
+      ) : null}
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
         <div className="space-y-4">
           <iframe title="Shop" src="/shop?embed=1" className="h-[420px] w-full border border-border bg-background" />

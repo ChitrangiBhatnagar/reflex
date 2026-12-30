@@ -11,6 +11,7 @@ import {
   type ChartConfig,
 } from "@/components/ui/chart";
 import { apiGet } from "@/lib/api";
+import { incidentTitle, labelStatus } from "@/lib/labels";
 import { useReflexEvents } from "@/lib/useReflexEvents";
 
 type Point = {
@@ -56,44 +57,51 @@ export function MemoryMap() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Memory Map</CardTitle>
-        <CardDescription>2D projection of Qdrant incident_memory vectors</CardDescription>
+        <CardTitle>Similar past incidents</CardTitle>
+        <CardDescription>Nearby points usually share a root cause.</CardDescription>
       </CardHeader>
       <CardContent>
-        <ChartContainer config={chartConfig} className="h-72 w-full">
-          <ScatterChart>
-            <XAxis type="number" dataKey="x" name="x" tick={{ fontSize: 10 }} />
-            <YAxis type="number" dataKey="y" name="y" tick={{ fontSize: 10 }} />
-            <ZAxis range={[60, 60]} />
-            <ChartTooltip
-              cursor={{ strokeDasharray: "3 3" }}
-              content={
-                <ChartTooltipContent
-                  hideLabel
-                  formatter={(_value, _name, item) => {
-                    const p = item?.payload as Point | undefined;
-                    return p?.payload?.root_cause_signature || p?.id || "";
-                  }}
-                />
-              }
-            />
-            <Scatter
-              data={points}
-              fill="var(--color-memory)"
-              onClick={(d) => setSelected(d as unknown as Point)}
-            />
-          </ScatterChart>
-        </ChartContainer>
+        {points.length === 0 ? (
+          <p className="text-sm text-muted-foreground">Nothing stored yet.</p>
+        ) : (
+          <ChartContainer config={chartConfig} className="h-64 w-full">
+            <ScatterChart>
+              <XAxis type="number" dataKey="x" hide />
+              <YAxis type="number" dataKey="y" hide />
+              <ZAxis range={[60, 60]} />
+              <ChartTooltip
+                cursor={{ strokeDasharray: "3 3" }}
+                content={
+                  <ChartTooltipContent
+                    hideLabel
+                    formatter={(_value, _name, item) => {
+                      const p = item?.payload as Point | undefined;
+                      return incidentTitle({
+                        root_cause_signature: p?.payload?.root_cause_signature,
+                      });
+                    }}
+                  />
+                }
+              />
+              <Scatter
+                data={points}
+                fill="var(--color-memory)"
+                onClick={(d) => setSelected(d as unknown as Point)}
+              />
+            </ScatterChart>
+          </ChartContainer>
+        )}
         {selected && (
           <p className="mt-2 text-sm text-muted-foreground">
-            Selected{" "}
             <Link
               className="text-primary underline-offset-4 hover:underline"
               href={`/incidents/${selected.payload?.incident_id || selected.id}`}
             >
-              {selected.payload?.incident_id || selected.id}
-            </Link>{" "}
-            · {selected.payload?.outcome || "unknown outcome"}
+              {incidentTitle({ root_cause_signature: selected.payload?.root_cause_signature })}
+            </Link>
+            {selected.payload?.outcome
+              ? ` · ${labelStatus(selected.payload.outcome)}`
+              : ""}
           </p>
         )}
       </CardContent>

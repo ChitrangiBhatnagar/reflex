@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { PulseIcon } from "@phosphor-icons/react";
-import { Badge } from "@/components/ui/badge";
 import {
   Empty,
   EmptyDescription,
@@ -12,10 +11,35 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { apiGet } from "@/lib/api";
+import { formatClock, labelAgent, labelStep } from "@/lib/labels";
 import type { AgentEvent } from "@/lib/types";
 import { useReflexEvents } from "@/lib/useReflexEvents";
 
-const MAX_EVENTS = 60;
+const MAX_EVENTS = 40;
+
+function evidenceLine(ev: AgentEvent): string {
+  const evidence = (ev.evidence || {}) as Record<string, unknown>;
+  const output = (ev.output || {}) as Record<string, unknown>;
+  if (typeof evidence.pr_url === "string" && evidence.pr_url) return evidence.pr_url;
+  if (typeof output.pr_url === "string" && output.pr_url) return String(output.pr_url);
+  if (evidence.patch_ok === true) return "Patch tests passed";
+  if (evidence.patch_ok === false) return "Patch tests failed";
+  if (typeof evidence.http_status === "number") {
+    return `HTTP ${evidence.http_status}`;
+  }
+  const httpErrors = evidence.http_errors;
+  if (Array.isArray(httpErrors) && httpErrors[0] && typeof httpErrors[0] === "object") {
+    const row = httpErrors[0] as { path?: string; status_code?: number };
+    return `${row.path || "HTTP"} ${row.status_code ?? ""}`.trim();
+  }
+  if (typeof evidence.log_excerpt === "string" && evidence.log_excerpt.trim()) {
+    return evidence.log_excerpt.replace(/\s+/g, " ").slice(0, 80);
+  }
+  if (typeof evidence.commits === "string" && evidence.commits.trim()) {
+    return evidence.commits.split("\n")[0] || "";
+  }
+  return "";
+}
 
 function wsToAgentEvent(payload: Record<string, unknown>): AgentEvent | null {
   const id = payload.id;
@@ -39,7 +63,7 @@ export function EventTimeline() {
 
   const load = useCallback(async () => {
     try {
-      const data = await apiGet<{ events: AgentEvent[] }>("/api/events/recent?limit=50");
+      const data = await apiGet<{ events: AgentEvent[] }>("/api/events/recent?limit=40");
       setEvents(data.events || []);
     } catch {
       // keep last snapshot
@@ -63,70 +87,57 @@ export function EventTimeline() {
   }, [load]);
 
   return (
-    <div className="rounded-2xl bg-card p-4 ring-1 ring-foreground/10">
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <div>
-          <h2 className="font-heading text-lg">Event Timeline</h2>
-          <p className="text-sm text-muted-foreground">
-            Live agent steps across all incidents
-          </p>
-        </div>
-        <Badge variant="outline" className="font-mono text-[10px]">
-          ws
-        </Badge>
-      </div>
+    <section className="rounded-2xl bg-card p-4 ring-1 ring-foreground/10">
+      <h2 className="font-heading text-lg">Activity</h2>
+      <p className="mb-3 text-sm text-muted-foreground">What the agents just did.</p>
 
       {loading && events.length === 0 ? (
-        <p className="text-sm text-muted-foreground">Loading events…</p>
+        <p className="text-sm text-muted-foreground">Loading…</p>
       ) : events.length === 0 ? (
         <Empty className="border border-dashed py-8">
           <EmptyHeader>
             <EmptyMedia variant="icon">
               <PulseIcon />
             </EmptyMedia>
-            <EmptyTitle>No agent events yet</EmptyTitle>
+            <EmptyTitle>No activity yet</EmptyTitle>
             <EmptyDescription>
-              Inject a scenario on the{" "}
+              Inject a scenario on{" "}
               <Link href="/chaos" className="text-primary underline-offset-4 hover:underline">
-                Chaos Console
-              </Link>{" "}
-              to watch agents work.
+                Chaos
+              </Link>
+              .
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
       ) : (
-        <ul className="max-h-80 space-y-2 overflow-y-auto pr-1">
-          {[...events].reverse().map((ev) => (
+        <ol className="max-h-72 space-y-0 overflow-y-auto">
+          {[...events].reverse().slice(0, 24).map((ev) => (
             <li
               key={ev.id}
-              className="rounded-xl border border-border/60 bg-background/40 px-3 py-2"
+              className="flex flex-col gap-0.5 border-t border-border/50 py-2 first:border-t-0 sm:flex-row sm:items-baseline sm:gap-3"
             >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="font-heading text-sm text-healthy">{ev.agent_name}</span>
-                  <Badge variant="outline" className="font-mono text-[10px]">
-                    {ev.step_type}
-                  </Badge>
-                </div>
-                <time className="font-mono text-[10px] text-muted-foreground">
-                  {ev.created_at ? new Date(ev.created_at).toLocaleTimeString() : "—"}
-                </time>
-              </div>
-              <p className="mt-1 font-mono text-xs leading-relaxed text-muted-foreground">
-                {ev.reasoning || "(no reasoning)"}
+              <span className="w-28 shrink-0 text-xs font-medium text-healthy">
+                {labelAgent(ev.agent_name)}
+              </span>
+              <p className="min-w-0 flex-1 truncate text-sm">
+                {labelStep(ev.step_type)}
+                {evidenceLine(ev) ? ` — ${evidenceLine(ev)}` : ""}
               </p>
-              {ev.incident_id ? (
-                <Link
-                  href={`/incidents/${ev.incident_id}`}
-                  className="mt-1 inline-block font-mono text-[10px] text-primary underline-offset-2 hover:underline"
-                >
-                  incident {ev.incident_id.slice(0, 8)}
-                </Link>
-              ) : null}
+              <div className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
+                {ev.incident_id ? (
+                  <Link
+                    href={`/incidents/${ev.incident_id}`}
+                    className="text-primary underline-offset-2 hover:underline"
+                  >
+                    Open
+                  </Link>
+                ) : null}
+                <time className="tabular-nums">{formatClock(ev.created_at) || "—"}</time>
+              </div>
             </li>
           ))}
-        </ul>
+        </ol>
       )}
-    </div>
+    </section>
   );
 }

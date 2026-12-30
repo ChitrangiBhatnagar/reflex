@@ -9,23 +9,38 @@ import {
   LightningIcon,
   PulseIcon,
   ShieldCheckIcon,
+  ShoppingBagIcon,
+  TreeStructureIcon,
 } from "@phosphor-icons/react";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { isDemoMode } from "@/lib/demo";
 import { useReflexEvents } from "@/lib/useReflexEvents";
 
-const REPO_URL = "https://github.com/ChitrangiBhatnagar/reflex";
-
 const NAV = [
-  { href: "/", label: "Overview", icon: PulseIcon },
-  { href: "/demo", label: "Demo", icon: LightningIcon },
-  { href: "/shop", label: "Shop", icon: PulseIcon },
-  { href: "/system", label: "System", icon: HardDrivesIcon },
-  { href: "/chaos", label: "Chaos", icon: LightningIcon },
-  { href: "/approvals", label: "Approvals", icon: ShieldCheckIcon },
-  { href: "/memory", label: "Memory", icon: HardDrivesIcon },
-  { href: "/learning", label: "Learning", icon: ChartBarIcon },
+  {
+    label: "Watch",
+    items: [
+      { href: "/demo", label: "Demo", icon: LightningIcon },
+      { href: "/shop", label: "Shop", icon: ShoppingBagIcon },
+      { href: "/system", label: "System", icon: TreeStructureIcon },
+    ],
+  },
+  {
+    label: "Ops",
+    items: [
+      { href: "/", label: "Overview", icon: PulseIcon },
+      { href: "/approvals", label: "Approvals", icon: ShieldCheckIcon },
+      { href: "/chaos", label: "Chaos", icon: LightningIcon },
+    ],
+  },
+  {
+    label: "Memory",
+    items: [
+      { href: "/memory", label: "Memory", icon: HardDrivesIcon },
+      { href: "/learning", label: "Learning", icon: ChartBarIcon },
+    ],
+  },
 ];
 
 export function Shell({ children }: { children: React.ReactNode }) {
@@ -39,7 +54,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <div className="min-h-svh">
+    <div className={embed ? "min-h-svh" : "grid min-h-svh grid-cols-[13.5rem_minmax(0,1fr)]"}>
       <a
         href="#main"
         className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-card focus:px-3 focus:py-2"
@@ -47,77 +62,60 @@ export function Shell({ children }: { children: React.ReactNode }) {
         Skip to content
       </a>
       {embed ? null : (
-      <header className="sticky top-0 z-40 border-b bg-background/85 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-2.5">
-          <Link href="/" className="font-heading shrink-0 text-lg tracking-tight">
-            Reflex
-          </Link>
-          <nav className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto">
-            {NAV.map((item) => {
-              const active =
-                item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
-              const Icon = item.icon;
-              return (
-                <Button
-                  key={item.href}
-                  variant={active ? "secondary" : "ghost"}
-                  size="sm"
-                  render={<Link href={item.href} />}
-                >
-                  <Icon data-icon="inline-start" aria-hidden="true" />
-                  {item.label}
-                </Button>
-              );
-            })}
-          </nav>
-          {demo ? (
-            <Badge variant="outline" className="gap-1.5">
-              <span className="size-1.5 rounded-full bg-anomaly" aria-hidden="true" />
-              Demo
-            </Badge>
-          ) : (
+        <aside className="sticky top-0 h-svh overflow-y-auto border-r border-border bg-sidebar text-sidebar-foreground">
+          <div className="px-4 py-5">
+            <Link href="/demo" className="font-heading text-lg tracking-tight">
+              Reflex
+            </Link>
             <Badge
-              variant={connected ? "outline" : "destructive"}
-              className="gap-1.5"
+              variant={connected || demo ? "outline" : "destructive"}
+              className="mt-3 gap-1.5"
               aria-live="polite"
             >
               <span
-                className={`size-1.5 rounded-full ${connected ? "bg-healthy" : "bg-critical"}`}
+                className={`size-1.5 rounded-full ${
+                  demo ? "bg-anomaly" : connected ? "bg-healthy" : "bg-critical"
+                }`}
                 aria-hidden="true"
               />
-              {connected ? "Live" : "Offline"}
+              {demo ? "Simulated" : connected ? "Live" : "Offline"}
             </Badge>
-          )}
-        </div>
-        {demo && (
-          <div className="border-t bg-anomaly/10">
-            <p className="mx-auto max-w-6xl px-4 py-2 text-xs text-muted-foreground">
-              <span className="font-medium text-foreground">Browser demo.</span> Mesh and agents are
-              simulated here. Try{" "}
-              <Link href="/chaos" className="text-primary underline-offset-4 hover:underline">
-                Chaos
-              </Link>{" "}
-              → Bad catalog deploy, then{" "}
-              <Link href="/approvals" className="text-primary underline-offset-4 hover:underline">
-                Approvals
-              </Link>
-              . Docker run:{" "}
-              <a
-                href={REPO_URL}
-                target="_blank"
-                rel="noreferrer"
-                className="text-primary underline-offset-4 hover:underline"
-              >
-                GitHub
-              </a>
-              .
-            </p>
           </div>
-        )}
-      </header>
+          <nav className="space-y-5 px-3 pb-6">
+            {NAV.map((group) => (
+              <div key={group.label}>
+                <p className="px-2 pb-1 text-[10px] font-medium tracking-[0.18em] text-muted-foreground uppercase">
+                  {group.label}
+                </p>
+                {group.items.map((item) => {
+                  const active =
+                    item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+                  const Icon = item.icon;
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      className={`flex items-center gap-2 rounded-md px-2.5 py-2 text-sm ${
+                        active
+                          ? "bg-sidebar-accent text-sidebar-accent-foreground"
+                          : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
+                      }`}
+                    >
+                      <Icon className="size-4 shrink-0" aria-hidden="true" />
+                      {item.label}
+                    </Link>
+                  );
+                })}
+              </div>
+            ))}
+          </nav>
+          <div className="px-3 pb-6">
+            <ThemeToggle />
+          </div>
+        </aside>
       )}
-      <main id="main" className={`mx-auto max-w-6xl scroll-mt-16 px-4 ${embed ? "py-3" : "py-6"}`}>
-        {children}
+      <main id="main" className={`min-w-0 ${embed ? "px-4 py-3" : "px-4 py-6 lg:px-8"}`}>
+        <div className={embed ? "" : "mx-auto max-w-6xl"}>{children}</div>
       </main>
     </div>
   );

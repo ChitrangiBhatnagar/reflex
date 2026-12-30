@@ -4,6 +4,7 @@ import { motion } from "framer-motion";
 import { useEffect, useMemo, useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { apiGet } from "@/lib/api";
+import { formatClock } from "@/lib/labels";
 import { useReflexEvents } from "@/lib/useReflexEvents";
 
 type Point = { t: number; v: number; mark?: string };
@@ -26,18 +27,10 @@ export function VitalsLine() {
       const values = Object.values(data.health || {}).map((h) =>
         healthToScore(h.state, h.ok),
       );
-      const avg = values.length
-        ? values.reduce((a, b) => a + b, 0) / values.length
-        : 0.8;
-      setPoints((prev) => {
-        const next = [...prev, { t: Date.now(), v: avg }];
-        return next.slice(-60);
-      });
+      const avg = values.length ? values.reduce((a, b) => a + b, 0) / values.length : 0.8;
+      setPoints((prev) => [...prev, { t: Date.now(), v: avg }].slice(-60));
     } catch {
-      setPoints((prev) => {
-        const next = [...prev, { t: Date.now(), v: prev.at(-1)?.v ?? 0.75 }];
-        return next.slice(-60);
-      });
+      setPoints((prev) => [...prev, { t: Date.now(), v: prev.at(-1)?.v ?? 0.75 }].slice(-60));
     }
   };
 
@@ -46,9 +39,7 @@ export function VitalsLine() {
       setMedicAt(Date.now());
       setPoints((prev) => {
         const last = prev.at(-1)?.v ?? 0.5;
-        return [...prev, { t: Date.now(), v: Math.min(1, last + 0.25), mark: "medic" }].slice(
-          -60,
-        );
+        return [...prev, { t: Date.now(), v: Math.min(1, last + 0.25), mark: "medic" }].slice(-60);
       });
     }
     if (ev.type === "agent_event" && ev.payload?.agent_name === "sentinel") {
@@ -86,18 +77,18 @@ export function VitalsLine() {
 
   const medicIndex = points.findIndex((p) => p.mark === "medic");
   const medicX =
-    medicIndex >= 0 && points.length > 1
-      ? (medicIndex / (points.length - 1)) * 800
-      : null;
+    medicIndex >= 0 && points.length > 1 ? (medicIndex / (points.length - 1)) * 800 : null;
+  const latest = points.at(-1)?.v ?? 0.8;
+  const headline = latest >= 0.7 ? "Healthy" : latest >= 0.4 ? "Degraded" : "Critical";
 
   return (
     <Card size="sm">
       <CardContent>
-        <div className="mb-2 flex items-center justify-between text-xs text-muted-foreground">
-          <span className="font-heading tracking-wide text-foreground">Vitals</span>
-          <span>aggregate mesh health</span>
+        <div className="mb-2 flex items-center justify-between text-xs">
+          <span className="font-heading text-foreground">Mesh health</span>
+          <span className="text-muted-foreground">{headline}</span>
         </div>
-        <svg viewBox="0 0 800 56" className="h-14 w-full overflow-visible">
+        <svg viewBox="0 0 800 56" className="h-12 w-full overflow-visible" aria-hidden="true">
           <motion.path
             d={path || "M0,28 L800,28"}
             fill="none"
@@ -118,14 +109,14 @@ export function VitalsLine() {
                 strokeDasharray="3 3"
               />
               <text x={medicX + 4} y={12} fill="var(--anomaly)" fontSize="10">
-                medic
+                Fix applied
               </text>
             </g>
           )}
         </svg>
         {medicAt && (
-          <p className="mt-1 font-mono text-[10px] text-anomaly">
-            last medic action {new Date(medicAt).toLocaleTimeString()}
+          <p className="mt-1 text-[11px] text-anomaly">
+            Last fix {formatClock(new Date(medicAt).toISOString())}
           </p>
         )}
       </CardContent>

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { PageHeader } from "@/components/PageHeader";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -24,6 +25,7 @@ import {
 import { SystemGraph } from "@/components/SystemGraph";
 import { VitalsLine } from "@/components/VitalsLine";
 import { apiGet, apiPost } from "@/lib/api";
+import { firstSentence, labelFault, labelScenario, labelService } from "@/lib/labels";
 
 type Scenario = { id: string; name: string; description: string };
 
@@ -62,7 +64,7 @@ export default function ChaosPage() {
         const data = await apiGet<{ scenarios: Scenario[] }>("/api/chaos/scenarios");
         setScenarios(data.scenarios || []);
       } catch (e) {
-        setMessage(e instanceof Error ? e.message : "failed to load scenarios");
+        setMessage(e instanceof Error ? e.message : "Could not load scenarios.");
       }
     })();
   }, []);
@@ -72,11 +74,11 @@ export default function ChaosPage() {
     setMessage(null);
     try {
       await apiPost("/api/chaos/inject", { scenario_id: id });
-      const text = `Injected ${id}. Agent run scheduled — watch the graph and Approvals.`;
+      const text = `Started ${labelScenario(id)}. Watch Overview and Approvals.`;
       setMessage(text);
       toast.success(text);
     } catch (e) {
-      const text = e instanceof Error ? e.message : "inject failed";
+      const text = e instanceof Error ? e.message : "Could not inject the failure.";
       setMessage(text);
       toast.error(text);
     } finally {
@@ -99,11 +101,11 @@ export default function ChaosPage() {
               : {},
         duration_seconds: manual.duration_seconds,
       });
-      const text = "Manual fault injected. Agent run scheduled.";
+      const text = `Fault on ${labelService(manual.service)}.`;
       setMessage(text);
       toast.success(text);
     } catch (e) {
-      const text = e instanceof Error ? e.message : "inject failed";
+      const text = e instanceof Error ? e.message : "Could not inject the failure.";
       setMessage(text);
       toast.error(text);
     } finally {
@@ -113,16 +115,13 @@ export default function ChaosPage() {
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="font-heading text-3xl tracking-tight">Chaos Console</h1>
-        <p className="text-sm text-muted-foreground">
-          Game Day scenarios break the sandbox mesh and kick the Reflex agent loop.
-        </p>
-      </div>
+      <PageHeader title="Chaos">
+        Break a sandbox service, then watch Reflex diagnose and recover.
+      </PageHeader>
 
       {message && (
         <Alert>
-          <AlertDescription className="font-mono text-xs">{message}</AlertDescription>
+          <AlertDescription>{message}</AlertDescription>
         </Alert>
       )}
 
@@ -133,8 +132,8 @@ export default function ChaosPage() {
         {scenarios.map((s) => (
           <Card key={s.id} size="sm">
             <CardHeader>
-              <CardTitle>{s.name}</CardTitle>
-              <CardDescription>{s.description}</CardDescription>
+              <CardTitle>{labelScenario(s.id) || s.name}</CardTitle>
+              <CardDescription>{firstSentence(s.description, 160)}</CardDescription>
             </CardHeader>
             <CardFooter>
               <Button
@@ -142,19 +141,17 @@ export default function ChaosPage() {
                 disabled={busy === s.id}
                 onClick={() => void injectScenario(s.id)}
               >
-                Inject Failure
+                Inject
               </Button>
             </CardFooter>
           </Card>
         ))}
       </section>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Manual inject</CardTitle>
-          <CardDescription>Target a single service with a specific fault.</CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <details className="rounded-2xl bg-card p-4 ring-1 ring-foreground/10">
+        <summary className="cursor-pointer font-heading text-base">Custom fault</summary>
+        <p className="mt-1 text-sm text-muted-foreground">Target one service with a specific failure.</p>
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div className="space-y-2">
             <Label>Service</Label>
             <Select
@@ -164,12 +161,12 @@ export default function ChaosPage() {
               }}
             >
               <SelectTrigger className="w-full">
-                <SelectValue />
+                <SelectValue>{labelService(manual.service)}</SelectValue>
               </SelectTrigger>
               <SelectContent>
                 {SERVICES.map((s) => (
                   <SelectItem key={s} value={s}>
-                    {s}
+                    {labelService(s)}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -184,30 +181,28 @@ export default function ChaosPage() {
               }}
             >
               <SelectTrigger className="w-full">
-                <SelectValue />
+                <SelectValue>{labelFault(manual.fault_type)}</SelectValue>
               </SelectTrigger>
               <SelectContent>
                 {FAULTS.map((s) => (
                   <SelectItem key={s} value={s}>
-                    {s}
+                    {labelFault(s)}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
           </div>
           <div className="space-y-2">
-            <Label htmlFor="latency-ms">Latency ms</Label>
+            <Label htmlFor="latency-ms">Latency (ms)</Label>
             <Input
               id="latency-ms"
               type="number"
               value={manual.latency_ms}
-              onChange={(e) =>
-                setManual({ ...manual, latency_ms: Number(e.target.value) || 0 })
-              }
+              onChange={(e) => setManual({ ...manual, latency_ms: Number(e.target.value) || 0 })}
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="duration-s">Duration s</Label>
+            <Label htmlFor="duration-s">Duration (s)</Label>
             <Input
               id="duration-s"
               type="number"
@@ -217,17 +212,13 @@ export default function ChaosPage() {
               }
             />
           </div>
-        </CardContent>
-        <CardFooter>
-          <Button
-            variant="outline"
-            disabled={busy === "manual"}
-            onClick={() => void injectManual()}
-          >
-            Inject Failure
+        </div>
+        <div className="mt-3">
+          <Button variant="outline" disabled={busy === "manual"} onClick={() => void injectManual()}>
+            Inject
           </Button>
-        </CardFooter>
-      </Card>
+        </div>
+      </details>
     </div>
   );
 }

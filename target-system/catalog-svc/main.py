@@ -16,11 +16,55 @@ PHASE = 1
 DEPLOY_ID = os.getenv("DEPLOY_ID", "catalog-v1")
 
 PRODUCTS = [
-    {"id": "sku-100", "name": "Reflex Tee", "price_cents": 2900, "category": "apparel"},
-    {"id": "sku-200", "name": "Latency Mug", "price_cents": 1800, "category": "home"},
-    {"id": "sku-300", "name": "Chaos Stickers", "price_cents": 900, "category": "merch"},
-    {"id": "sku-400", "name": "On-Call Hoodie", "price_cents": 5900, "category": "apparel"},
+    {
+        "id": "sku-100",
+        "name": "Reflex Tee",
+        "price_cents": 2900,
+        "category": "apparel",
+        "description": "Heavyweight cotton tee with a faint topology print. Ships from catalog-svc.",
+    },
+    {
+        "id": "sku-200",
+        "name": "Latency Mug",
+        "price_cents": 1800,
+        "category": "home",
+        "description": "Stoneware mug. Holds 12oz of whatever you drink while waiting on p95.",
+    },
+    {
+        "id": "sku-300",
+        "name": "Chaos Stickers",
+        "price_cents": 900,
+        "category": "merch",
+        "description": "Die-cut vinyl pack. Cheapest item in the catalog on purpose.",
+    },
+    {
+        "id": "sku-400",
+        "name": "On-Call Hoodie",
+        "price_cents": 5900,
+        "category": "apparel",
+        "description": "Fleece hoodie. Pocket deep enough for a dying pager.",
+    },
+    {
+        "id": "sku-500",
+        "name": "Desk Mat",
+        "price_cents": 2400,
+        "category": "home",
+        "description": "Wide cloth mat. Keeps the keyboard from sliding during incidents.",
+    },
+    {
+        "id": "sku-600",
+        "name": "Pager Pin",
+        "price_cents": 1200,
+        "category": "merch",
+        "description": "Enamel pin. Decorative only; inventory-svc still tracks stock.",
+    },
 ]
+
+
+def cheapest_price_cents(products: list[dict[str, Any]]) -> int:
+    if not products:
+        return 0
+    return min(int(p["price_cents"]) for p in products)
 
 setup_otel(SERVICE_NAME)
 app = FastAPI(title=f"Reflex target: {SERVICE_NAME}")
@@ -41,8 +85,25 @@ def health() -> dict[str, Any]:
 
 
 @app.get("/products")
-def list_products() -> dict[str, Any]:
-    return {"products": PRODUCTS, "deploy_id": DEPLOY_ID, "count": len(PRODUCTS)}
+def list_products(q: str | None = None, category: str | None = None) -> dict[str, Any]:
+    items = list(PRODUCTS)
+    if category:
+        items = [p for p in items if p.get("category") == category]
+    if q:
+        needle = q.strip().lower()
+        items = [
+            p
+            for p in items
+            if needle in p["name"].lower()
+            or needle in str(p.get("description") or "").lower()
+            or needle in p["id"].lower()
+        ]
+    return {
+        "products": items,
+        "deploy_id": DEPLOY_ID,
+        "count": len(items),
+        "cheapest_cents": cheapest_price_cents(items),
+    }
 
 
 @app.get("/products/{product_id}")
