@@ -1,6 +1,6 @@
 # Demo status
 
-Branch: `demo-ready`
+Branch: `honest-loop` (baseline `baseline/pre-honest-loop` at `e95f4a2`)
 
 Read this file at the start of every session. Update it after every step.
 Do not push `main`, merge PRs, fake recovery, or print secrets.
@@ -65,6 +65,7 @@ investigate, approve a fix, and see the shop recover.
 - 2026-12-30: On `demo-ready`. Rebuilt catalog from this branch (`GET /products` 200). All 14 compose services healthy. `pytest -m "not eval_suite"`: 59 passed, 1 skipped (venv + pytest-asyncio). API image now installs `requirements-dev.txt` so async tests run in-container. Criterion 1 met. Next: `/shop`.
 - 2026-12-30: `/shop` storefront proxies `/shop-api/*` to the real gateway. Browser: products from catalog, cart, checkout of Latency Mug returned Order confirmed. Next: `/system`.
 - 2026-12-30: `/system` labelled boxes from `/api/system/graph`; click loads purpose + docker logs. `/demo` three-pane with Break (bad_deploy), Approve, Reset (`POST /api/chaos/clear`). Incident page uses plain-English InvestigationTimeline with LLM vs Rules tags. Shop iframe on `/demo` uses `?embed=1` to hide nested chrome. Next: code-fix Break.
+- 2026-12-30: Preserved dirty tree on `baseline/pre-honest-loop`. Confirmed API `:8080` and console `:3000` listen on localhost only. Removed chaos answer leakage from Sentinel, Auditor, Pathologist, and inject `affected_services`. Live baseline recorded in `docs/audit/18_LIVE_HONEST_BASELINE.md`. Code-fix: catalog `/products` 500 → detect scan → applyable diff → tests passed → approved → open PR https://github.com/ChitrangiBhatnagar/reflex/pull/2 against `honest-loop`. Not merged.
 
 ## Known blockers
 

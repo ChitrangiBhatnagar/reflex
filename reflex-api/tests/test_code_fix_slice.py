@@ -14,8 +14,8 @@ from app.github_pr import _PROTECTED, open_fix_pr
 from app.plan_validation import normalize_plan_steps, policy_max_tier
 from app.topology import ACTION_RISK_TIERS
 
-GOOD = 'return min(int(product["price_cents"]) for product in products)'
-BAD = 'return min(int(product["price"]) for product in products)'
+GOOD = 'return min(int(p["price_cents"]) for p in products)'
+BAD = 'return min(int(p["price"]) for p in products)'
 
 
 def _repo() -> Path:

@@ -12,8 +12,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 STATE = ROOT / "scripts" / ".break-demo-state.json"
 CATALOG = ROOT / "target-system" / "catalog-svc" / "main.py"
-GOOD = 'return min(int(product["price_cents"]) for product in products)'
-BAD = 'return min(int(product["price"]) for product in products)'
+GOOD = 'return min(int(p["price_cents"]) for p in products)'
+BAD = 'return min(int(p["price"]) for p in products)'
 
 
 def run(args: list[str], **kwargs) -> subprocess.CompletedProcess[str]:
